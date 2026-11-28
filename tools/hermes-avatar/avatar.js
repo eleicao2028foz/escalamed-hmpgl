@@ -5,13 +5,13 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   MeshBasicMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
   ExtrudeGeometry, Shape, CanvasTexture, SRGBColorSpace, HemisphereLight, DirectionalLight,
-  PMREMGenerator, ACESFilmicToneMapping, Vector3, MathUtils
+  PMREMGenerator, ACESFilmicToneMapping, Vector3, MathUtils, AdditiveBlending, Path
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
-const CYAN = 0x5ef0ff;
-const CYAN_CSS = '#6ff3ff';
+const CYAN = 0x4ff2dc;
+const CYAN_CSS = '#63f5e0';
 const lerp = MathUtils.lerp;
 const damp = (a, b, k, dt) => lerp(a, b, 1 - Math.exp(-k * dt));
 
@@ -62,7 +62,7 @@ function createFace() {
     g.clearRect(0, 0, W, H);
     g.save();
     g.strokeStyle = CYAN_CSS; g.fillStyle = CYAN_CSS;
-    g.shadowColor = 'rgba(94,240,255,.95)'; g.shadowBlur = 22;
+    g.shadowColor = 'rgba(70,245,220,.95)'; g.shadowBlur = 22;
     g.lineCap = 'round'; g.lineJoin = 'round';
 
     const cx = W / 2, eyeY = H * 0.47, gap = W * 0.205;
@@ -77,7 +77,7 @@ function createFace() {
       g.stroke();
     });
     // olhos
-    const ew = W * 0.25, eh0 = H * 0.135 * f.open;
+    const ew = W * 0.255, eh0 = H * 0.15 * f.open;
     [-1, 1].forEach((side) => {
       const x = cx + side * gap + ex, y = eyeY + ey;
       if (f.happy > 0.5 && f.blink < 0.5) {      // olhos "sorrindo" (^ ^)
@@ -89,7 +89,7 @@ function createFace() {
       pill(x, y, ew, eh); g.fill();
       if (eh > 16) {
         g.save(); g.shadowBlur = 0; g.fillStyle = '#04141a';
-        const pr = Math.min(eh * 0.36, 17);
+        const pr = Math.min(eh * 0.38, 19);
         g.beginPath(); g.arc(x + f.lx * ew * 0.3, y + f.ly * eh * 0.22, pr, 0, Math.PI * 2); g.fill();
         g.restore();
       }
@@ -140,101 +140,149 @@ function createFace() {
 }
 
 /* ── Corpo ─────────────────────────────────────────────────────────────── */
+function rrShape(w, h, r, hole) {
+  const s = roundedRect(w, h, r);
+  if (hole) s.holes.push(new Path(roundedRect(hole[0], hole[1], hole[2]).getPoints(12)));
+  return s;
+}
+
 function buildRobot(face) {
-  const white = new MeshPhysicalMaterial({ color: 0xf3f1ec, roughness: 0.3, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.18, sheen: 0.4, sheenColor: 0xdfe8ff });
-  const black = new MeshStandardMaterial({ color: 0x1c1f24, roughness: 0.38, metalness: 0.25 });
-  const grey = new MeshStandardMaterial({ color: 0x8d9298, roughness: 0.35, metalness: 0.35 });
-  const sole = new MeshStandardMaterial({ color: 0x33373d, roughness: 0.6, metalness: 0.1 });
-  const glass = new MeshPhysicalMaterial({ color: 0x040a0e, roughness: 0.12, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.05 });
+  // branco perolado, quente, levemente acinzentado, brilho suave de verniz
+  const white = new MeshPhysicalMaterial({ color: 0xddd8ce, roughness: 0.32, metalness: 0.0, clearcoat: 0.85, clearcoatRoughness: 0.2,
+    sheen: 0.6, sheenRoughness: 0.5, sheenColor: 0xfff0dc, iridescence: 0.18, iridescenceIOR: 1.25, iridescenceThicknessRange: [120, 320] });
+  const whiteSoft = white.clone(); whiteSoft.color.set(0xd9d4ca);
+  const black = new MeshStandardMaterial({ color: 0x1b1e22, roughness: 0.34, metalness: 0.3 });
+  const grey = new MeshStandardMaterial({ color: 0x8a8f94, roughness: 0.38, metalness: 0.35 });
+  const sole = new MeshStandardMaterial({ color: 0x2f3237, roughness: 0.62, metalness: 0.1 });
+  const glass = new MeshPhysicalMaterial({ color: 0x03090c, roughness: 0.1, metalness: 0.1, clearcoat: 1, clearcoatRoughness: 0.04 });
+  const groove = new MeshStandardMaterial({ color: 0xb4afa5, roughness: 0.6, metalness: 0.0 });
   const cyan = new MeshBasicMaterial({ color: CYAN, toneMapped: false });
+  const halo1 = new MeshBasicMaterial({ color: CYAN, toneMapped: false, transparent: true, opacity: 0.26, blending: AdditiveBlending, depthWrite: false });
+  const halo2 = new MeshBasicMaterial({ color: CYAN, toneMapped: false, transparent: true, opacity: 0.1, blending: AdditiveBlending, depthWrite: false });
   const faceMat = new MeshBasicMaterial({ map: face.tex, transparent: true, toneMapped: false, depthWrite: false });
   const M = (geo, mat, x = 0, y = 0, z = 0) => { const m = new Mesh(geo, mat); m.position.set(x, y, z); return m; };
-  const rb = (w, h, d, r, seg = 4) => new RoundedBoxGeometry(w, h, d, seg, r);
+  const rb = (w, h, d, r, seg = 4) => new RoundedBoxGeometry(w, h, d, seg, Math.min(r, w / 2 - 0.001, h / 2 - 0.001, d / 2 - 0.001));
+  // faixa de luz turquesa com glow
+  const strip = (w, h, d, r) => {
+    const g = new Group();
+    g.add(M(rb(w, h, d, r, 2), cyan));
+    const a = M(rb(w + 0.03, h + 0.03, d * 0.6, r + 0.012, 2), halo1); a.position.z = -0.004; g.add(a);
+    const b = M(rb(w + 0.07, h + 0.07, d * 0.6, r + 0.03, 2), halo2); b.position.z = -0.008; g.add(b);
+    return g;
+  };
+  const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
 
   const root = new Group();
-  const body = new Group(); root.add(body);          // sobe/desce com a respiração
+  const body = new Group(); root.add(body);
 
-  // Pernas e pés (fixos no chão)
-  const legs = new Group(); root.add(legs);
+  // sombra suave no chão (transparente)
+  const sc = document.createElement('canvas'); sc.width = sc.height = 128;
+  const sg = sc.getContext('2d'); const gr = sg.createRadialGradient(64, 64, 4, 64, 64, 62);
+  gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = gr; sg.fillRect(0, 0, 128, 128);
+  const shTex = new CanvasTexture(sc);
+  const shadow = new Mesh(new PlaneGeometry(1.5, 1.1), new MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, toneMapped: false }));
+  shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.002, 0.05); root.add(shadow);
+
+  // Pernas (fixas no chão): quadril, coxa, joelho, canela, tornozelo, pé
+  const feet = [];
   [-1, 1].forEach((s) => {
-    const lx = s * 0.19, fz = s < 0 ? 0.06 : -0.02;
-    legs.add(M(rb(0.34, 0.17, 0.5, 0.08), white, lx, 0.15, fz + 0.05));
-    legs.add(M(rb(0.355, 0.06, 0.52, 0.028, 2), sole, lx, 0.045, fz + 0.05));
-    legs.add(M(rb(0.17, 0.028, 0.03, 0.012, 2), cyan, lx, 0.07, fz + 0.315));
-    const shin = M(new CylinderGeometry(0.112, 0.128, 0.19, 24), white, lx, 0.345, fz);
-    legs.add(shin);
-    legs.add(M(new CylinderGeometry(0.128, 0.128, 0.035, 24), black, lx, 0.24, fz));
-    legs.add(M(new SphereGeometry(0.098, 20, 14), black, lx, 0.48, fz));
-    legs.add(M(new CapsuleGeometry(0.1, 0.1, 6, 18), white, lx, 0.615, fz * 0.6));
-    legs.add(M(new SphereGeometry(0.095, 20, 14), black, lx, 0.745, 0));
+    const lx = s * 0.175, fz = s < 0 ? 0.07 : -0.02;
+    root.add(M(new SphereGeometry(0.09, 18, 14), black, lx, 0.72, 0));
+    root.add(M(new CapsuleGeometry(0.112, 0.06, 6, 20), white, lx, 0.625, fz * 0.4));
+    root.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, lx, 0.53, fz * 0.7));
+    root.add(M(new SphereGeometry(0.106, 20, 16), black, lx, 0.462, fz * 0.8));
+    root.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, lx, 0.395, fz * 0.9));
+    root.add(M(new CylinderGeometry(0.116, 0.148, 0.17, 28), white, lx, 0.31, fz));
+    root.add(M(new CylinderGeometry(0.15, 0.15, 0.034, 28), black, lx, 0.222, fz));
+    const foot = new Group(); foot.position.set(lx, 0.2, fz); root.add(foot);
+    foot.add(M(rb(0.41, 0.19, 0.58, 0.095, 5), white, 0, -0.09, 0.07));
+    foot.add(M(rb(0.43, 0.05, 0.6, 0.024, 3), sole, 0, -0.178, 0.07));
+    const fl = strip(0.2, 0.03, 0.03, 0.012); fl.position.set(0, -0.15, 0.372); foot.add(fl);
+    foot.add(M(rb(0.15, 0.09, 0.05, 0.02, 2), black, 0, -0.07, -0.2));   // calcanhar
+    feet.push(foot);
   });
 
   // Quadril e tronco
-  body.add(M(rb(0.6, 0.16, 0.44, 0.07), white, 0, 0.8, 0));
-  body.add(M(new CylinderGeometry(0.27, 0.29, 0.07, 32), black, 0, 0.9, 0));
-  const torso = new Group(); torso.position.y = 1.2; body.add(torso);
-  torso.add(M(rb(0.8, 0.6, 0.52, 0.19, 5), white));
-  torso.add(M(rb(0.44, 0.3, 0.05, 0.05, 3), white, 0, -0.04, 0.25));   // painel do peito
-  torso.add(M(rb(0.2, 0.042, 0.03, 0.016, 2), cyan, 0, 0.16, 0.268));
-  [-1, 1].forEach((s) => {                                                 // painel lateral com luz
-    torso.add(M(rb(0.04, 0.2, 0.1, 0.018, 2), black, s * 0.4, -0.02, 0.1));
-    torso.add(M(rb(0.02, 0.15, 0.035, 0.008, 2), cyan, s * 0.418, -0.02, 0.1));
+  body.add(M(rb(0.54, 0.17, 0.4, 0.07), whiteSoft, 0, 0.79, 0));
+  body.add(M(new CylinderGeometry(0.24, 0.26, 0.05, 36), black, 0, 0.865, 0));
+  const torso = new Group(); torso.position.y = 1.08; body.add(torso);
+  torso.add(M(rb(0.72, 0.6, 0.5, 0.23, 6), white));
+  // painel recortado no peito (moldura funda + painel levemente saliente)
+  torso.add(M(new ExtrudeGeometry(rrShape(0.44, 0.32, 0.07, [0.41, 0.29, 0.06]), { depth: 0.012, bevelEnabled: false }), groove, 0, -0.06, 0.247));
+  torso.add(M(rb(0.4, 0.28, 0.035, 0.055, 3), white, 0, -0.06, 0.252));
+  const bar = strip(0.2, 0.04, 0.03, 0.016); bar.position.set(0, 0.2, 0.262); torso.add(bar);
+  // painéis laterais com luz
+  [-1, 1].forEach((s) => {
+    torso.add(M(rb(0.06, 0.24, 0.14, 0.03, 3), black, s * 0.372, -0.09, 0.1));
+    const sl = strip(0.022, 0.17, 0.04, 0.01); sl.position.set(s * 0.402, -0.09, 0.1); sl.rotation.y = s * Math.PI / 2 * 0; torso.add(sl);
   });
-  torso.add(M(new CylinderGeometry(0.13, 0.15, 0.16, 24), black, 0, 0.35, 0));   // pescoço
+  torso.add(M(new CylinderGeometry(0.14, 0.16, 0.14, 28), black, 0, 0.36, 0));   // pescoço
 
-  // Braços: ombro -> cotovelo -> mão (articulados)
+  // Braços: ombro (anel preto + junta) -> braço -> cotovelo -> antebraço -> mão preta articulada
   function arm(s) {
-    const shoulder = new Group(); shoulder.position.set(s * 0.47, 0.16, 0); torso.add(shoulder);
-    shoulder.add(M(new SphereGeometry(0.105, 20, 14), black));
-    shoulder.add(M(new CapsuleGeometry(0.085, 0.13, 6, 18), white, 0, -0.17, 0));
-    shoulder.add(M(new CylinderGeometry(0.075, 0.075, 0.04, 18), black, 0, -0.27, 0));
-    const elbow = new Group(); elbow.position.y = -0.31; shoulder.add(elbow);
-    elbow.add(M(new SphereGeometry(0.072, 18, 12), black));
-    elbow.add(M(new CapsuleGeometry(0.088, 0.11, 6, 18), white, 0, -0.14, 0));
-    elbow.add(M(new CylinderGeometry(0.07, 0.07, 0.05, 18), black, 0, -0.245, 0));
-    const hand = new Group(); hand.position.y = -0.31; elbow.add(hand);
-    const palm = M(new SphereGeometry(0.075, 18, 12), black); palm.scale.set(1, 1.1, 0.8); hand.add(palm);
-    for (let i = 0; i < 3; i++) {
-      const f = M(new CapsuleGeometry(0.024, 0.05, 4, 8), black, (i - 1) * 0.045, -0.085, 0.03);
-      f.rotation.x = 0.7; hand.add(f);
+    const shoulder = new Group(); shoulder.position.set(s * 0.44, 0.17, 0); torso.add(shoulder);
+    const ringS = M(new CylinderGeometry(0.1, 0.1, 0.045, 24), black, -s * 0.05, 0, 0); ringS.rotation.z = Math.PI / 2; shoulder.add(ringS);
+    shoulder.add(M(new SphereGeometry(0.088, 20, 16), black));
+    shoulder.add(M(new CapsuleGeometry(0.096, 0.12, 8, 20), white, 0, -0.165, 0));
+    shoulder.add(M(new CylinderGeometry(0.093, 0.093, 0.036, 24), black, 0, -0.265, 0));
+    const elbow = new Group(); elbow.position.y = -0.32; shoulder.add(elbow);
+    elbow.add(M(new SphereGeometry(0.075, 20, 16), black));
+    elbow.add(M(new CapsuleGeometry(0.098, 0.09, 8, 20), white, 0, -0.145, 0));
+    elbow.add(M(new CylinderGeometry(0.082, 0.082, 0.04, 24), black, 0, -0.245, 0));
+    const hand = new Group(); hand.position.y = -0.3; hand.scale.setScalar(1.3); elbow.add(hand);
+    hand.add(M(rb(0.115, 0.1, 0.085, 0.035, 3), black, 0, -0.045, 0));
+    const fingers = [];
+    for (let i = 0; i < 4; i++) {
+      const g1 = new Group(); g1.position.set(s * 0 + (i - 1.5) * 0.027, -0.09, 0.008); hand.add(g1);
+      g1.add(M(new CapsuleGeometry(0.0135, 0.032, 4, 8), black, 0, -0.024, 0));
+      const g2 = new Group(); g2.position.y = -0.05; g1.add(g2);
+      g2.add(M(new CapsuleGeometry(0.0125, 0.026, 4, 8), black, 0, -0.02, 0));
+      fingers.push([g1, g2]);
     }
-    const th = M(new CapsuleGeometry(0.024, 0.045, 4, 8), black, -s * 0.07, -0.03, 0.04);
-    th.rotation.z = s * 0.8; hand.add(th);
-    return { shoulder, elbow, hand };
+    const th = new Group(); th.position.set(-s * 0.06, -0.035, 0.03); th.rotation.z = s * 0.7; th.rotation.x = -0.5; hand.add(th);
+    th.add(M(new CapsuleGeometry(0.0155, 0.035, 4, 8), black, 0, -0.03, 0));
+    return { shoulder, elbow, hand, fingers, s };
   }
   const armR = arm(-1);   // braço direito do robô (mão na cintura)
-  const armL = arm(1);    // braço esquerdo (o que acena)
+  const armL = arm(1);    // braço esquerdo (acena)
 
   // Cabeça
-  const head = new Group(); head.position.set(0, 1.96, 0); body.add(head);
-  head.add(M(rb(1.14, 0.88, 0.86, 0.22, 6), white));
-  const scr = new ExtrudeGeometry(roundedRect(0.88, 0.6, 0.13), { depth: 0.04, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 3, curveSegments: 10 });
-  head.add(M(scr, glass, 0, -0.005, 0.398));
-  const facePlane = M(new PlaneGeometry(0.8, 0.55), faceMat, 0, -0.005, 0.4535);
+  const head = new Group(); head.position.set(0, 1.93, 0); body.add(head);
+  head.add(M(rb(1.3, 0.95, 0.9, 0.34, 8), white));
+  // moldura (bezel) em volta da tela + vidro preto
+  head.add(M(new ExtrudeGeometry(rrShape(0.92, 0.66, 0.16, [0.86, 0.6, 0.12]), { depth: 0.03, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 3, curveSegments: 10 }), whiteSoft, 0, 0, 0.436));
+  head.add(M(new ExtrudeGeometry(roundedRect(0.86, 0.6, 0.12), { depth: 0.04, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.012, bevelSegments: 3, curveSegments: 10 }), glass, 0, 0, 0.41));
+  const facePlane = M(new PlaneGeometry(0.82, 0.56), faceMat, 0, 0, 0.4655);
   facePlane.renderOrder = 2; head.add(facePlane);
   const rings = [];
   [-1, 1].forEach((s) => {
-    const ear = M(new CylinderGeometry(0.175, 0.175, 0.07, 36), grey, s * 0.585, -0.02, -0.02); ear.rotation.z = Math.PI / 2; head.add(ear);
-    const cap = M(new CylinderGeometry(0.115, 0.125, 0.04, 32), grey, s * 0.63, -0.02, -0.02); cap.rotation.z = Math.PI / 2; head.add(cap);
-    const ring = M(new TorusGeometry(0.142, 0.017, 8, 40), new MeshBasicMaterial({ color: CYAN, toneMapped: false, transparent: true }), s * 0.622, -0.02, -0.02);
-    ring.rotation.y = Math.PI / 2; head.add(ring); rings.push(ring);
+    const ear = M(new CylinderGeometry(0.19, 0.19, 0.07, 40), grey, s * 0.665, -0.02, -0.02); ear.rotation.z = Math.PI / 2; head.add(ear);
+    const cap = M(new CylinderGeometry(0.13, 0.14, 0.04, 36), grey, s * 0.7, -0.02, -0.02); cap.rotation.z = Math.PI / 2; head.add(cap);
+    const rm = new MeshBasicMaterial({ color: CYAN, toneMapped: false, transparent: true });
+    const ring = M(new TorusGeometry(0.155, 0.018, 10, 44, Math.PI * 1.55), rm, s * 0.7, -0.02, -0.02);
+    ring.rotation.y = Math.PI / 2; ring.rotation.z = Math.PI * 0.72; head.add(ring); rings.push(ring);
   });
 
-  return { root, body, torso, head, armR, armL, rings, materials: [white, black, grey, sole, glass, cyan, faceMat] };
+  return { root, body, torso, head, armR, armL, rings, feet, shadow, shTex };
 }
 
 /* ── Avatar ────────────────────────────────────────────────────────────── */
+const SPIN_DUR = 1.9;
+const smooth = (p) => p * p * (3 - 2 * p);
+const rnd = (a, b) => a + Math.random() * (b - a);
+
 function create(container, opts) {
   opts = opts || {};
   if (!webglOk()) return null;
   const reduce = !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const calm = !!opts.calm;               // sem giros/gestos aleatórios (capturas de tela, testes)
   let renderer;
   try {
     renderer = new WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true, powerPreference: 'low-power', preserveDrawingBuffer: !!opts.preserve });
   } catch (e) { return null; }
   renderer.setClearColor(0x000000, 0);
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.95;
   renderer.outputColorSpace = SRGBColorSpace;
   const cv = renderer.domElement;
   cv.className = 'hermes-3d-canvas';
@@ -245,22 +293,26 @@ function create(container, opts) {
   const scene = new Scene();
   const pm = new PMREMGenerator(renderer);
   const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = env; pm.dispose();
-  scene.add(new HemisphereLight(0xe8f4ff, 0x30405a, 0.9));
-  const key = new DirectionalLight(0xffffff, 1.6); key.position.set(2.5, 4, 4); scene.add(key);
-  const rim = new DirectionalLight(0x9eeaff, 1.1); rim.position.set(-3, 2.5, -2.5); scene.add(rim);
+  scene.environment = env; scene.environmentIntensity = 0.85; pm.dispose();
+  scene.add(new HemisphereLight(0xf2ecff, 0x2a3652, 0.7));
+  const key = new DirectionalLight(0xfff4e6, 1.5); key.position.set(2.5, 4, 4); scene.add(key);
+  const rim = new DirectionalLight(0x8ff5e6, 1.0); rim.position.set(-3, 2.5, -2.5); scene.add(rim);
 
   const face = createFace();
   const R = buildRobot(face);
   scene.add(R.root);
   const camera = new PerspectiveCamera(26, 1, 0.1, 50);
 
-  let view = opts.view || 'bust';
+  let view = opts.view || 'full';
   let yaw = opts.yaw != null ? opts.yaw : 0.42;
   let state = 'idle', level = 0, lvl = 0;
   let waveT = opts.greet === false ? -1 : 0;   // aceno ao abrir
-  const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0 };
+  const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0, curl: 0.95, lift: 0, sway: 0 };
   let nextBlink = 0.9, blinkT = -1, lookT = 0, lookX = 0, lookY = 0;
+  const spin = { t: -1, a: 0, dir: 0 };
+  let nextSpin = rnd(20, 40);
+  const gest = { n: '', t: 0, d: 0 };
+  let nextGest = rnd(4, 8);
   let raf = 0, running = false, lastT = 0, t = 0, disposed = false, visible = true;
 
   function fit() {
@@ -269,10 +321,10 @@ function create(container, opts) {
     renderer.setPixelRatio(dpr);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // enquadra: corpo inteiro (0..2.45) ou busto (tronco alto + cabeça)
-    const tgt = view === 'full' ? { y: 1.22, hh: 1.5, hw: 1.05 } : { y: 1.84, hh: 0.74, hw: 0.95 };
+    // enquadra: corpo inteiro (0..2.5) ou busto
+    const tgt = view === 'full' ? { y: 1.2, hh: 1.3, hw: 1.0 } : { y: 1.95, hh: 0.78, hw: 0.95 };
     const tan = Math.tan(MathUtils.degToRad(camera.fov / 2));
-    const d = Math.max(tgt.hh / tan, tgt.hw / (tan * camera.aspect)) + 0.5;
+    const d = Math.max(tgt.hh / tan, tgt.hw / (tan * camera.aspect)) + 0.25;
     camera.position.set(0, tgt.y + (view === 'full' ? 0.25 : 0.12), d);
     camera.lookAt(0, tgt.y, 0);
     camera.updateProjectionMatrix();
@@ -292,15 +344,16 @@ function create(container, opts) {
     if (running) raf = requestAnimationFrame(frame);
   }
 
+  function startSpin() { if (reduce || spin.t >= 0) return; spin.t = 1e-4; spin.dir = 0; nextSpin = rnd(20, 40); }
+  const GESTS = { nod: 1.7, tilt: 2.6, shrug: 1.3, tap: 1.6, look: 2.8, arm: 2.2 };
+  function startGesture(n) { gest.n = n; gest.t = 0; gest.d = GESTS[n]; }
+
   function step(dt) {
     const m = reduce ? 0.25 : 1;
-    // nível de áudio suavizado (sobe rápido, desce um pouco mais devagar)
     lvl = damp(lvl, state === 'speak' ? level : 0, level > lvl ? 30 : 14, dt);
-    // piscar
     nextBlink -= dt;
     if (blinkT < 0 && nextBlink <= 0 && !reduce) { blinkT = 0; nextBlink = state === 'listen' ? 2.4 : 2 + Math.random() * 3.2; if (Math.random() < 0.18) nextBlink = 0.25; }
     if (blinkT >= 0) { blinkT += dt; s.blink = Math.sin(Math.min(1, blinkT / 0.16) * Math.PI); if (blinkT > 0.16) { blinkT = -1; s.blink = 0; } }
-    // olhar
     lookT -= dt;
     if (lookT <= 0) { lookT = 1.2 + Math.random() * 2.4; lookX = (Math.random() * 2 - 1) * 0.6; lookY = (Math.random() * 2 - 1) * 0.3; }
     let tx = lookX * m, ty = lookY * m, brow = 0, open = 1, happy = 0;
@@ -310,6 +363,7 @@ function create(container, opts) {
     else if (state === 'speak') { tx = Math.sin(t * 1.9) * 0.18; ty = 0.05; brow = 0.25 + lvl * 0.5; hx = lvl * 0.08 + Math.sin(t * 5.3) * 0.015 * lvl; hy = Math.sin(t * 1.4) * 0.06; }
     else if (state === 'error') { tx = 0; ty = 0.4; brow = -0.2; hx = 0.12; }
     else { hy = Math.sin(t * 0.37) * 0.12 * m; hz = Math.sin(t * 0.29) * 0.03 * m; }
+
     // aceno / sorriso de boas-vindas
     let wave = 0;
     if (waveT >= 0) {
@@ -320,28 +374,69 @@ function create(container, opts) {
       if (state === 'idle') { tx = 0; ty = 0; hz = -0.08 * wave; hy = 0.08 * wave; }
       if (waveT > dur) waveT = -1;
     }
+
+    // girinho (360°) de vez em quando — só no ocioso; se o estado mudar no meio, termina/volta rápido
+    if (spin.t < 0) {
+      if (state === 'idle' && waveT < 0 && !calm && gest.n === '') { nextSpin -= dt; if (nextSpin <= 0) startSpin(); }
+    } else {
+      if (state !== 'idle' && !spin.dir) spin.dir = spin.t / SPIN_DUR > 0.5 ? 2.4 : -2.4;
+      spin.t += dt * (spin.dir || 1);
+      if (spin.t >= SPIN_DUR || spin.t <= 0) { spin.t = -1; spin.a = 0; spin.dir = 0; }
+      else spin.a = smooth(spin.t / SPIN_DUR) * Math.PI * 2;
+    }
+    const spinning = spin.t >= 0;
+    const spinLean = spinning ? Math.sin(Math.PI * Math.min(1, spin.t / SPIN_DUR)) : 0;
+
+    // gestos sutis no ocioso
+    let tapA = 0, shrug = 0, armG = 0;
+    if (gest.n === '') {
+      if (state === 'idle' && !spinning && waveT < 0 && !calm && !reduce) {
+        nextGest -= dt;
+        if (nextGest <= 0) { const names = Object.keys(GESTS); startGesture(names[Math.floor(Math.random() * names.length)]); nextGest = rnd(6, 12); }
+      }
+    } else {
+      gest.t += dt * (state !== 'idle' ? 3 : 1);
+      const p = gest.t / gest.d, e = Math.sin(Math.PI * Math.min(1, p));
+      if (gest.t >= gest.d) { gest.n = ''; }
+      else if (gest.n === 'nod') { hx += Math.max(0, Math.sin(p * Math.PI * 4)) * 0.2; brow += 0.2 * e; }
+      else if (gest.n === 'tilt') { hz += 0.17 * e; hy += 0.12 * e; brow += 0.5 * e; }
+      else if (gest.n === 'shrug') { shrug = e; hx -= 0.05 * e; happy = Math.max(happy, 0.6 * e); }
+      else if (gest.n === 'tap') { tapA = Math.max(0, Math.sin(p * Math.PI * 6)) * 0.24; }
+      else if (gest.n === 'look') { const q = Math.sin(p * Math.PI * 2); tx = q * 0.85; hy += q * 0.22; }
+      else if (gest.n === 'arm') { armG = e; brow += 0.3 * e; hz += 0.05 * e; }
+    }
+
     s.lx = damp(s.lx, tx, 7, dt); s.ly = damp(s.ly, ty, 7, dt);
     s.brow = damp(s.brow, brow, 8, dt); s.open = damp(s.open, open, 10, dt); s.happy = damp(s.happy, happy, 9, dt);
-    s.headX = damp(s.headX, hx, 5, dt); s.headY = damp(s.headY, hy, 4, dt); s.headZ = damp(s.headZ, hz, 4, dt);
+    s.headX = damp(s.headX, hx, 5, dt); s.headY = damp(s.headY, hy, 4, dt); s.headZ = damp(s.headZ, hz + spinLean * 0.05, 4, dt);
+    s.lift = damp(s.lift, shrug, 10, dt);
 
-    // corpo: respiração + balanço
+    // corpo: respiração + balanço (e transferência de peso)
     const br = Math.sin(t * 1.6) * m;
-    R.body.position.y = br * 0.012;
+    const shift = Math.sin(t * 0.21) * 0.012 * m;
+    R.body.position.set(shift, br * 0.012 + spinLean * 0.015, 0);
     R.torso.scale.set(1 + br * 0.006, 1 + br * 0.01, 1 + br * 0.006);
-    R.root.rotation.y = yaw + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
-    R.body.rotation.z = Math.sin(t * 0.8) * 0.012 * m;
+    R.root.rotation.y = yaw + spin.a + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
+    R.body.rotation.z = Math.sin(t * 0.8) * 0.012 * m + shift * 0.8;
     R.head.rotation.set(s.headX + Math.sin(t * 1.6 + 0.6) * 0.01 * m, s.headY, s.headZ);
-    // braço direito: mão na cintura
+    R.feet[1].rotation.x = -tapA;
+    // braço direito: mão na cintura (ombros sobem no encolher)
+    R.armR.shoulder.position.y = 0.17 + s.lift * 0.035;
+    R.armL.shoulder.position.y = 0.17 + s.lift * 0.035;
     R.armR.shoulder.rotation.set(0.12, 0, -0.62 + br * 0.01);
     R.armR.elbow.rotation.set(-0.25, 0, 1.75);
     R.armR.hand.rotation.set(0, 0, 0.3);
-    // braço esquerdo: solto, ou acenando
+    // braço esquerdo: solto, gesticulando ao falar, ou acenando
+    const talk = state === 'speak' ? lvl : 0;
     const wv = Math.sin(waveT * 9) * wave;
-    R.armL.shoulder.rotation.set(lerp(-0.12, 0.3, wave), 0, lerp(0.16 + br * 0.01, 2.25, wave));
-    R.armL.elbow.rotation.set(lerp(-0.35, 0, wave), 0, lerp(-0.08, 0.7 + wv * 0.4, wave));
-    R.armL.hand.rotation.set(0, lerp(0, 0.4, wave), wv * 0.2 * wave);
+    R.armL.shoulder.rotation.set(lerp(-0.12 - talk * 0.25 - armG * 0.2, 0.3, wave), 0, lerp(0.16 + br * 0.01 + talk * 0.2 + s.lift * 0.1 + armG * 0.22, 2.25, wave));
+    R.armL.elbow.rotation.set(lerp(-0.35 - talk * 0.5 - armG * 0.9, 0, wave), 0, lerp(-0.08 + talk * 0.1, 0.7 + wv * 0.4, wave));
+    R.armL.hand.rotation.set(0, lerp(0, 0.4, wave), wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25);
+    const curlL = lerp(0.95 - talk * 0.5 - armG * 0.6, 0.12, wave);
+    R.armL.fingers.forEach((f, i) => { f[0].rotation.z = -R.armL.s * curlL * 1.15; f[1].rotation.z = -R.armL.s * curlL * 1.25; });
+    R.armR.fingers.forEach((f) => { f[0].rotation.z = -R.armR.s * 1.1; f[1].rotation.z = -R.armR.s * 1.3; });
     // anéis das orelhas pulsam com a voz / ao ouvir
-    const glow = state === 'speak' ? 0.55 + lvl * 0.45 : state === 'listen' ? 0.7 + Math.sin(t * 5) * 0.3 : state === 'think' ? 0.6 + Math.sin(t * 3) * 0.25 : 0.85;
+    const glow = state === 'speak' ? 0.6 + lvl * 0.4 : state === 'listen' ? 0.7 + Math.sin(t * 5) * 0.3 : state === 'think' ? 0.6 + Math.sin(t * 3) * 0.25 : 0.9;
     R.rings.forEach((r) => { r.material.opacity = glow; });
     face.draw({ mode: state, lx: s.lx, ly: s.ly, blink: s.blink, mouth: state === 'speak' ? lvl : 0, happy: s.happy, brow: s.brow, open: s.open, t });
   }
@@ -357,19 +452,26 @@ function create(container, opts) {
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     wave() { waveT = 0; },
-    setView(v) { view = v === 'full' ? 'full' : 'bust'; fit(); },
+    spin() { startSpin(); },
+    gesture(n) { if (GESTS[n]) startGesture(n); },
+    setSpinTimer(sec) { nextSpin = sec; },
+    get debug() { return { spinning: spin.t >= 0, spinAngle: spin.a, nextSpin: nextSpin, gesture: gest.n }; },
+    setView(v) { view = v === 'bust' ? 'bust' : 'full'; fit(); },
     setYaw(v) { yaw = v; },
     setVisible(v) { visible = !!v; if (visible && !document.hidden) start(); else stop(); },
+    renderNow(advance) { if (advance) step(advance); renderer.render(scene, camera); },
     get level() { return lvl; },
     get running() { return running; },
-    renderNow(advance) { if (advance) step(advance); renderer.render(scene, camera); },
     get state() { return state; },
     dispose() {
       disposed = true; stop();
       document.removeEventListener('visibilitychange', onVis);
       if (ro) ro.disconnect();
-      scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
-      R.materials.forEach((mm) => mm.dispose()); R.rings.forEach((r) => r.material.dispose());
+      const done = new Set();
+      scene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        [].concat(o.material || []).forEach((mm) => { if (!done.has(mm)) { done.add(mm); if (mm.map) mm.map.dispose(); mm.dispose(); } });
+      });
       face.tex.dispose(); env.dispose(); renderer.dispose();
       if (cv.parentNode) cv.parentNode.removeChild(cv);
     }
@@ -399,7 +501,7 @@ function attachToSite() {
     host.className = 'hermes-3d';
     visor.appendChild(host);
     visor.classList.add('has-3d');      // o CSS esconde o rosto antigo e aumenta o visor
-    av = create(host, { view: 'bust', greet: false, maxDpr: 2 });
+    av = create(host, { view: 'full', greet: false, maxDpr: 2 });
     if (!av) { visor.classList.remove('has-3d'); host.remove(); host = null; return; }
     host.addEventListener('click', () => { if (av && av.state === 'idle') av.wave(); });
     loop();

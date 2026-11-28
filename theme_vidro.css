@@ -224,15 +224,15 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
     0 0 14px rgba(94,231,255,.22),
     inset 0 0 0 3px #07141c;
 }
-/* Hermes 3D (hermes-avatar.js): o robô ocupa o visor; sem WebGL o rosto antigo continua */
-.hermes-visor.has-3d{height:136px;background:transparent;box-shadow:none;overflow:visible;cursor:pointer}
+/* Hermes 3D (hermes-avatar.js): o robô de corpo inteiro ocupa o visor (alto, esticado para cima);
+   sem WebGL o rosto antigo continua. O menu (#nav) rola e encolhe para dar espaço. */
+.hermes-visor.has-3d{height:clamp(170px,31vh,270px);background:transparent;box-shadow:none;overflow:visible;cursor:pointer}
 .hermes-visor.has-3d .hermes-screen{display:none}
 .hermes-visor.has-3d[data-state="listen"]{box-shadow:none}
 .hermes-3d{position:absolute;inset:0;border-radius:14px;overflow:hidden;
-  background:radial-gradient(70% 80% at 50% 62%,rgba(94,231,255,.10),transparent 70%)}
-.hermes-visor.has-3d[data-state="listen"] .hermes-3d{background:radial-gradient(70% 80% at 50% 62%,rgba(94,231,255,.2),transparent 72%)}
-@media (max-height:760px){.hermes-visor.has-3d{height:112px}}
-@media (max-height:640px){.hermes-visor.has-3d{height:92px}}
+  background:radial-gradient(70% 80% at 50% 62%,rgba(80,240,220,.10),transparent 70%)}
+.hermes-visor.has-3d[data-state="listen"] .hermes-3d{background:radial-gradient(70% 80% at 50% 62%,rgba(80,240,220,.2),transparent 72%)}
+@media (max-height:640px){.hermes-visor.has-3d{height:clamp(130px,30vh,170px)}}
 .hermes-status{
   margin:5px 2px 0;padding:3px 8px;border-radius:10px;
   font-size:11px;font-weight:700;line-height:1.35;color:#d5e6f6;
