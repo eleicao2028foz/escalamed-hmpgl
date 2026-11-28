@@ -244,15 +244,6 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
 .hermes-status[data-kind="status"]{color:#9ee8ff;background:transparent;padding:2px 4px 0}
 .hermes-status[data-kind="error"]{color:#ffd0c8;background:rgba(160,48,48,.18)}
 .hermes-row{display:flex;align-items:center;gap:6px;margin-top:6px}
-.hermes-row input[type=text]{
-  flex:1 1 auto;min-width:0;height:30px;padding:0 10px;margin:0;
-  border-radius:999px;border:1px solid rgba(158,210,255,.32);
-  background:rgba(4,14,24,.55);color:#eaf6ff;
-  font-size:12.5px;font-weight:700;letter-spacing:-.1px;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.08);
-}
-.hermes-row input[type=text]::placeholder{color:#8aa4c0;font-weight:700}
-.hermes-row input[type=text]:focus{border-color:rgba(140,220,255,.7);outline:none}
 .hermes-mic{
   flex:0 0 30px;width:30px;height:30px;padding:0;border-radius:50%;
   display:grid;place-items:center;color:#9ee8ff;
@@ -273,6 +264,23 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
 .hermes-ico-stop{display:none}
 .hermes-mic.is-speak .hermes-ico-mic{display:none}
 .hermes-mic.is-speak .hermes-ico-stop{display:block}
+/* Chat só por voz: um botão grande de microfone (sem campo de texto). */
+.hermes-row #hermesMic{
+  flex:1 1 auto;width:auto;min-width:0;height:52px;padding:0 14px;border-radius:16px;gap:10px;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;
+  color:#eaffff;font-weight:800;font-size:14px;line-height:1.1;font-family:inherit;letter-spacing:-.1px;
+  background:linear-gradient(180deg,rgba(80,240,220,.30),rgba(40,150,170,.26));
+  border:1px solid rgba(150,245,235,.65);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 6px 16px -8px rgba(60,230,210,.55);
+  -webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+.hermes-row #hermesMic:hover{background:linear-gradient(180deg,rgba(100,250,230,.42),rgba(50,170,190,.34));color:#fff}
+.hermes-row #hermesMic:focus-visible,.hermes-row .hermes-speaker:focus-visible{outline:2px solid #bff9f0;outline-offset:2px}
+.hermes-row #hermesMic .hermes-ico{flex:0 0 auto;width:22px;height:22px}
+.hermes-mic-label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hermes-row #hermesMic.is-listen{background:#117a74;border-color:#aefcf0}
+.hermes-row #hermesMic.is-speak{background:rgba(94,231,255,.26);border-color:rgba(160,240,255,.85)}
+.hermes-row .hermes-speaker{flex:0 0 52px;width:52px;height:52px;border-radius:16px}
 @keyframes hermes-pulse{
   0%,100%{box-shadow:0 0 0 0 rgba(94,231,255,.45)}
   70%{box-shadow:0 0 0 5px rgba(94,231,255,0)}
@@ -284,11 +292,8 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
   .hermes-brow{width:28px}
   .hermes-mouth{width:44px}
   .hermes-row{margin-top:5px}
-  .hermes-row input[type=text],.hermes-mic{height:28px}
-  .hermes-mic{flex-basis:28px;width:28px}
-}
-@media (max-width:900px){
-  .hermes-row input[type=text]{font-size:16px}
+  .hermes-row #hermesMic,.hermes-row .hermes-speaker{height:44px}
+  .hermes-row .hermes-speaker{flex-basis:44px;width:44px}
 }
 @media (prefers-reduced-motion:reduce){
   .hermes-brow,.hermes-eye,.hermes-mouth{transition:none}

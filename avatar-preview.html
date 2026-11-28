@@ -23,7 +23,7 @@
   .hermes{margin-top:10px;padding:7px;border-radius:16px;background:rgba(5,12,24,.38);border:1px solid rgba(255,255,255,.12)}
   .visor{height:250px;border-radius:14px;position:relative;background:radial-gradient(70% 80% at 50% 62%,rgba(94,231,255,.10),transparent 70%)}
   .row{display:flex;gap:6px;margin-top:6px}.row input{flex:1;height:30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08);color:#fff;padding:0 10px;font-weight:700}
-  .row b{width:30px;height:30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08)}
+  .micbtn{flex:1;height:48px;border-radius:16px;border:1px solid rgba(150,245,235,.65);background:linear-gradient(180deg,rgba(80,240,220,.30),rgba(40,150,170,.26));color:#eaffff;font:800 14px Nunito,system-ui,sans-serif}.row b{width:30px;height:30px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.08)}
   .ctl{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:0 24px 24px}
   .ctl button{font:inherit;font-weight:800;color:#e8f1fb;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);border-radius:12px;padding:8px 14px;cursor:pointer}
   .ctl button.on{background:rgba(94,231,255,.25);border-color:rgba(160,240,255,.8)}
@@ -37,7 +37,7 @@
   <div class="side">
     <div class="logo">Escala<span>Med</span></div>
     <div class="nav"><div>Escala do mês</div><div>Plantões</div><div>Trocas</div><div>Ponto</div></div>
-    <div class="hermes"><div class="visor" id="visor"></div><div class="row"><input placeholder="Pergunte algo…"><b></b></div></div>
+    <div class="hermes"><div class="visor" id="visor"></div><div class="row"><button class="micbtn" type="button">🎤 Toque para falar</button></div></div>
   </div>
 </div>
 <div class="ctl" id="ctl">

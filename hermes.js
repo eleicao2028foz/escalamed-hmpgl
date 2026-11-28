@@ -5,13 +5,12 @@
   'use strict';
 
   const visor = document.getElementById('hermesVisor');
-  const form = document.getElementById('hermesForm');
-  const input = document.getElementById('hermesInput');
   const mic = document.getElementById('hermesMic');
+  const micLabel = document.getElementById('hermesMicLabel');
   const statusEl = document.getElementById('hermesStatus');
   const region = document.getElementById('hermes');
   const speakerBtn = document.getElementById('hermesSpeaker');
-  if (!visor || !form || !input || !mic || !statusEl || !region || !speakerBtn) return;
+  if (!visor || !mic || !statusEl || !region || !speakerBtn) return;
 
   const V = window.HermesVoice;
   if (!V) return;
@@ -25,6 +24,7 @@
   let turn = 0;
   let speakGen = 0;
   let listening = false;
+  let heard = '';                 // o que o microfone ouviu (só voz: não há campo de texto)
   let rec = null;
   let audioCtx = null;
   let source = null;
@@ -80,6 +80,7 @@
     const label = isSpeak ? 'Interromper a fala' : isThink ? 'Cancelar' : isListen ? 'Parar de ouvir' : 'Falar com o Hermes';
     mic.setAttribute('aria-label', label);
     mic.title = label;
+    if (micLabel) micLabel.textContent = isSpeak ? 'Toque para parar' : isThink ? 'Cancelar' : isListen ? 'Ouvindo… toque para enviar' : 'Toque para falar';
     region.setAttribute('aria-busy', next === 'think' ? 'true' : 'false');
   }
 
@@ -660,7 +661,7 @@
     busy = true;
     const my = ++turn;
     markPending(false);
-    input.value = '';
+    heard = '';
     setState('think');
     showStatus('Consultando…', 'status');
     // o botão vira "Cancelar" enquanto o Hermes pensa
@@ -723,7 +724,8 @@
     if (state === 'listen') setState('idle');
     if (!was) return;
     if (!andSend) return;
-    const q = input.value.trim();
+    const q = heard.trim();
+    heard = '';
     if (q) send(q);
     else showStatus('Não ouvi nada.', 'error');
   }
@@ -731,11 +733,11 @@
   function startListen() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      showStatus('O ditado precisa do Chrome ou do Edge.', 'error');
+      showStatus('Este navegador não tem reconhecimento de voz. Use o Chrome ou o Edge.', 'error');
       return;
     }
     stopSpeaking();
-    const prefix = input.value.trim();
+    heard = '';
     let inst;
     try { inst = new SR(); }
     catch (e) {
@@ -750,7 +752,8 @@
       const list = ev.results || [];
       for (let i = 0; i < list.length; i++) said += (list[i][0] && list[i][0].transcript) || '';
       said = said.replace(/\s+/g, ' ').trim();
-      input.value = [prefix, said].filter(Boolean).join(' ');
+      heard = said;
+      if (listening && said) showStatus('Ouvindo… “' + said + '”', 'status');   // legenda ao vivo
     };
     inst.onerror = function (ev) {
       const err = ev && ev.error;
@@ -759,14 +762,15 @@
       if (state === 'listen') setState('idle');
       if (err === 'no-speech') showStatus('Não ouvi nada.', 'error');
       else if (err === 'not-allowed' || err === 'service-not-allowed') showStatus('Libere o microfone para este site.', 'error');
-      else showStatus('Não consegui ouvir. Escreva a pergunta.', 'error');
+      else showStatus('Não consegui ouvir. Toque no microfone e tente de novo.', 'error');
     };
     inst.onend = function () {
       if (!listening) return;
       listening = false;
       rec = null;
       if (state === 'listen') setState('idle');
-      const q = input.value.trim();
+      const q = heard.trim();
+      heard = '';
       if (q) send(q);
       else showStatus('Não ouvi nada.', 'error');
     };
@@ -797,7 +801,7 @@
     mainSpeaking = false;
     speakerBtn.hidden = true;
     markPending(false);
-    input.value = '';
+    heard = '';
     busy = false;
     mic.disabled = false;
     showStatus('');
@@ -869,14 +873,6 @@
     if (document.visibilityState === 'visible' && audioCtx && audioCtx.state !== 'running') {
       try { audioCtx.resume().catch(function () {}); } catch (e) { /* ignore */ }
     }
-  });
-
-  form.addEventListener('submit', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    unlockAudio();
-    if (listening) stopListen(false);
-    send(input.value);
   });
 
   mic.addEventListener('click', function () {
