@@ -13,6 +13,9 @@
   const speakerBtn = document.getElementById('hermesSpeaker');
   if (!visor || !form || !input || !mic || !statusEl || !region || !speakerBtn) return;
 
+  const V = window.HermesVoice;
+  if (!V) return;
+
   const FN = '/functions/v1/hermes-assistant';
   const MAX_MSGS = 8;
   const msgs = [];
@@ -28,6 +31,14 @@
   let speakRaf = 0;
   let playResolve = null;
   let abortCtrl = null;
+  // Voz em pedaços: a fala começa pelo primeiro pedaço enquanto o próximo é preparado.
+  const voiceHealth = V.createVoiceHealth();
+  const ttsCtrls = new Set();     // pedidos de voz em andamento (parar cancela todos)
+  let fillerMgr = null;           // pré-respostas ("hum, deixa eu pensar")
+  let fillerAnalyser = null;
+  let fillerRaf = 0;
+  let answerInFlight = false;     // há uma resposta sendo preparada/falada
+  let mainSpeaking = false;       // a fala principal já começou
 
   let px = 0;
   let py = 0;
@@ -63,9 +74,10 @@
     const isListen = next === 'listen';
     const isSpeak = next === 'speak';
     mic.classList.toggle('is-listen', isListen);
-    mic.classList.toggle('is-speak', isSpeak);
+    const isThink = next === 'think';
+    mic.classList.toggle('is-speak', isSpeak || isThink);
     mic.setAttribute('aria-pressed', isListen ? 'true' : 'false');
-    const label = isSpeak ? 'Interromper a fala' : isListen ? 'Parar de ouvir' : 'Falar com o Hermes';
+    const label = isSpeak ? 'Interromper a fala' : isThink ? 'Cancelar' : isListen ? 'Parar de ouvir' : 'Falar com o Hermes';
     mic.setAttribute('aria-label', label);
     mic.title = label;
     region.setAttribute('aria-busy', next === 'think' ? 'true' : 'false');
@@ -109,7 +121,7 @@
   let audioElUnlocked = false;
   let synthPrimed = false;
   let ptVoice = null;
-  let lastReply = null;      // { text, buf } da última resposta (para o botão repetir sem gastar outra chamada)
+  let lastReply = null;      // { text, bufs[] } da última resposta (o botão repetir reaproveita o áudio já gerado)
   let elUrl = '';
 
   function withTimeout(promise, ms) {
@@ -205,6 +217,12 @@
 
   function stopSpeaking() {
     speakGen++;
+    answerInFlight = false;
+    mainSpeaking = false;
+    ttsCtrls.forEach(function (c) { try { c.abort(); } catch (e) { /* ignore */ } });
+    ttsCtrls.clear();
+    if (fillerMgr) fillerMgr.cancel();
+    stopFillerMeter();
     if (speakRaf) cancelAnimationFrame(speakRaf);
     speakRaf = 0;
     const src = source;
@@ -290,11 +308,16 @@
     }
   }
 
+  // Pede a voz online (Edge Function → Gemini). Erros viram um tipo para a saúde da voz:
+  // 'rate' (cota), 'net' (rede/tempo), 'other'. Cancelar (parar/nova pergunta) vira 'aborted'.
   async function fetchTts(text) {
     const ctrl = new AbortController();
-    const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) { /* ignore */ } }, 12000);
+    let timedOut = false;
+    ttsCtrls.add(ctrl);
+    const timer = setTimeout(function () { timedOut = true; try { ctrl.abort(); } catch (e) { /* ignore */ } }, 12000);
     try {
       const res = await hermesFetch({ action: 'tts', text: String(text || '') }, ctrl.signal);
+      if (res.status === 429) throw fail('tts-rate');
       if (!res.ok) throw fail('tts');
       const type = String(res.headers.get('content-type') || '').toLowerCase();
       if (type.indexOf('json') !== -1 || type.indexOf('text/') === 0) throw fail('tts');
@@ -302,11 +325,24 @@
       if (!buf || buf.byteLength < 44) throw fail('tts');
       return buf;
     } catch (e) {
+      if (e && e.name === 'AbortError') throw fail(timedOut ? 'tts-net' : 'aborted');
+      if (e && e.code === 'network') throw fail('tts-net');
       throw (e && e.code) ? e : fail('tts');
     } finally {
       clearTimeout(timer);
+      ttsCtrls.delete(ctrl);
     }
   }
+
+  function noteTtsFailure(e) {
+    const code = e && e.code;
+    if (code === 'aborted' || code === 'no-session' || code === 'auth') return;
+    voiceHealth.failure(code === 'tts-rate' ? 'rate' : code === 'tts-net' ? 'net' : 'other');
+    region.dataset.voice = 'device';
+  }
+
+  // A internet voltou: a voz online pode ser tentada de novo.
+  window.addEventListener('online', function () { voiceHealth.reset(); });
 
   // Envelope sintético da boca (quando não há analisador de áudio).
   function fakeLipsync(isAlive) {
@@ -436,7 +472,7 @@
       u.volume = 1;
       const v = ptVoice || pickVoice();
       if (v) u.voice = v;
-      cap = setTimeout(finish, Math.min(30000, 2500 + String(text || '').length * 70));
+      cap = setTimeout(finish, Math.min(60000, 2500 + String(text || '').length * 70));
       u.onstart = function () { started = true; clearTimeout(startGuard); };
       u.onend = u.onerror = function () { finish(); };
       // se em 2,5 s não começou a falar, o iOS bloqueou: avisa em vez de ficar mudo e parado
@@ -465,38 +501,133 @@
     }
   }
 
-  // Tenta, em ordem: <audio> destravado (iOS) / WebAudio (resto) → o outro → voz do aparelho.
-  async function speakReply(text, my, cachedBuf) {
+  // Pré-respostas: durante a espera da resposta o Hermes diz "hum, deixa eu pensar" (após ~700 ms).
+  function stopFillerMeter() {
+    if (fillerRaf) cancelAnimationFrame(fillerRaf);
+    fillerRaf = 0;
+  }
+
+  function ensureFillers() {
+    if (fillerMgr) return;
+    const ctx = primeAudio();
+    if (!ctx || !V.createFillers) return;
+    fillerAnalyser = ctx.createAnalyser();
+    fillerAnalyser.fftSize = 512;
+    fillerAnalyser.smoothingTimeConstant = 0.62;
+    fillerAnalyser.connect(ctx.destination);
+    fillerMgr = V.createFillers({
+      context: ctx,
+      destination: fillerAnalyser,
+      enabled: function () {
+        return answerInFlight && !mainSpeaking && ctx.state === 'running' && voiceHealth.available() && !listening;
+      },
+      load: function (file) {
+        const ctrl = new AbortController();
+        const timer = setTimeout(function () { try { ctrl.abort(); } catch (e) { /* ignore */ } }, 6000);
+        return fetch(file, { signal: ctrl.signal, cache: 'force-cache' }).then(function (r) {
+          if (!r.ok) throw new Error('pre-resposta');
+          return r.arrayBuffer();
+        }).then(function (bytes) { return ctx.decodeAudioData(bytes); })
+          .finally(function () { clearTimeout(timer); });
+      },
+      onStart: function () {
+        setState('speak');
+        const data = new Uint8Array(fillerAnalyser.fftSize);
+        const loop = function () {
+          if (!fillerMgr || !fillerMgr.playing) return;
+          fillerAnalyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+          setLevel(Math.sqrt(sum / data.length));
+          fillerRaf = requestAnimationFrame(loop);
+        };
+        stopFillerMeter();
+        loop();
+      },
+      onEnd: function () {
+        stopFillerMeter();
+        if (mainSpeaking) return;
+        setLevel(0);
+        if (state === 'speak') setState(answerInFlight ? 'think' : 'idle');
+      }
+    });
+    // baixa as frases aos poucos (≈250 KB no total), sem atrapalhar a primeira pergunta
+    const warm = function () { fillerMgr.preload().catch(function () { /* sem pré-respostas: tudo segue normal */ }); };
+    if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 4000 }); else setTimeout(warm, 1500);
+  }
+
+  function waitUntilCtx(time, my, gen) {
+    return new Promise(function (resolve) {
+      const ctx = audioCtx;
+      if (!ctx || !time || time <= ctx.currentTime) return resolve();
+      setTimeout(resolve, Math.ceil((time - ctx.currentTime) * 1000) + 10);
+    }).then(function () { return my === turn && gen === speakGen; });
+  }
+
+  // Fala a resposta por pedaços: o 1º pedaço (curto) é pedido já; assim que fica pronto, o próximo
+  // começa a ser preparado enquanto o anterior toca. Se a voz online falha, o que falta é dito
+  // pela voz do aparelho, a partir do início do pedaço interrompido (nunca repete o que já foi dito).
+  async function speakReply(text, my, cachedBufs) {
     const gen = speakGen;
-    setState('speak');
-    let buf = cachedBuf || null;
+    const alive = function () { return my === turn && gen === speakGen; };
+    const chunks = V.splitSpeech(text);
+    if (!chunks.length) { answerInFlight = false; mainSpeaking = false; if (alive() && state !== 'idle') setState('idle'); return; }
+    const bufs = [];
+    if (cachedBufs) cachedBufs.forEach(function (b, i) { bufs[i] = b; });
+    lastReply = { text: text, bufs: bufs };
+    answerInFlight = true;
+    const freeAt = fillerMgr ? fillerMgr.reserveAnswer() : 0;   // se o "hum" já tocou, espera ele acabar
+    const jobs = [];
+    const startJob = function (i) {
+      if (i >= chunks.length || jobs[i]) return;
+      if (bufs[i]) { jobs[i] = Promise.resolve(bufs[i]); return; }
+      if (!voiceHealth.available()) { jobs[i] = Promise.resolve(null); return; }   // voz online em pausa: nem pede
+      jobs[i] = fetchTts(chunks[i]).then(function (b) { voiceHealth.success(); region.dataset.voice = 'online'; return b; },
+        function (e) { if (alive()) noteTtsFailure(e); return null; });
+    };
+    startJob(0);
     let spoke = false;
-    if (!buf) {
-      try { buf = await fetchTts(text); } catch (e) { buf = null; }
-    }
-    if (my !== turn || gen !== speakGen) return;
-    if (buf) {
-      lastReply = { text: text, buf: buf };
+    let fallbackFrom = -1;
+    for (let i = 0; i < chunks.length; i++) {
+      const buf = await jobs[i];
+      if (!alive()) return;
+      if (!buf) { fallbackFrom = i; break; }
+      bufs[i] = buf;
+      startJob(i + 1);                                 // prepara o próximo enquanto este toca
+      if (i === 0) {
+        if (!(await waitUntilCtx(freeAt, my, gen))) return;
+      }
+      mainSpeaking = true;
+      let played = false;
       const order = IS_IOS ? [playElement, playBuffer] : [playBuffer, playElement];
-      for (let i = 0; i < order.length && !spoke; i++) {
+      for (let k = 0; k < order.length && !played; k++) {
         try {
-          await order[i](buf, my, gen);
-          spoke = true;
+          await order[k](buf, my, gen);
+          played = true;
         } catch (e) {
-          if (my !== turn || gen !== speakGen) return;
+          if (!alive()) return;
         }
       }
+      if (!alive()) return;
+      if (!played) { fallbackFrom = i; break; }
+      spoke = true;
     }
-    if (!spoke) {
-      if (!lastReply || lastReply.text !== text) lastReply = { text: text, buf: null };
-      spoke = await playFallback(text, my, gen);
-      if (my !== turn || gen !== speakGen) return;
+    if (fallbackFrom >= 0) {
+      mainSpeaking = true;
+      const rest = chunks.slice(fallbackFrom).join(' ');
+      const said = await playFallback(rest, my, gen);
+      if (!alive()) return;
+      spoke = spoke || said;
     }
+    answerInFlight = false;
+    mainSpeaking = false;
     speakerBtn.hidden = false;
     markPending(!spoke);
     if (!spoke && IS_IOS) showStatus('Toque no 🔊 para ouvir a resposta.', 'status');
-    if (my === turn && gen === speakGen && state === 'speak') {
+    if (state === 'speak') {
       setLevel(0);
+      setState('idle');
+    } else if (state === 'think') {
       setState('idle');
     }
   }
@@ -508,7 +639,7 @@
     stopSpeaking();
     const my = turn;
     markPending(false);
-    speakReply(lastReply.text, my, lastReply.buf);
+    speakReply(lastReply.text, my, lastReply.bufs);
   }
 
   function friendly(e) {
@@ -532,7 +663,11 @@
     input.value = '';
     setState('think');
     showStatus('Consultando…', 'status');
-    mic.disabled = true;
+    // o botão vira "Cancelar" enquanto o Hermes pensa
+    answerInFlight = true;
+    mainSpeaking = false;
+    ensureFillers();
+    if (fillerMgr) fillerMgr.start();
     const ctrl = new AbortController();
     abortCtrl = ctrl;
     try {
@@ -544,6 +679,8 @@
       await speakReply(reply, my);
     } catch (e) {
       if (my !== turn || (e && e.name === 'AbortError')) return;
+      if (fillerMgr) fillerMgr.cancel();
+      answerInFlight = false;
       setState('error');
       showStatus(friendly(e), 'error');
     } finally {
@@ -551,11 +688,27 @@
         busy = false;
         mic.disabled = false;
         abortCtrl = null;
+        answerInFlight = false;
+        mainSpeaking = false;
         if (state === 'error') {
           setTimeout(function () { if (state === 'error') setState('idle'); }, 1500);
         }
       }
     }
+  }
+
+  // Cancela a pergunta em andamento: a resposta que ainda chegar não é mostrada nem falada.
+  function cancelThinking() {
+    turn++;
+    if (abortCtrl) {
+      try { abortCtrl.abort(); } catch (e) { /* ignore */ }
+      abortCtrl = null;
+    }
+    stopSpeaking();
+    busy = false;
+    mic.disabled = false;
+    showStatus('');
+    setState('idle');
   }
 
   function stopListen(andSend) {
@@ -640,6 +793,8 @@
     if (listening) stopListen(false);
     msgs.length = 0;
     lastReply = null;
+    answerInFlight = false;
+    mainSpeaking = false;
     speakerBtn.hidden = true;
     markPending(false);
     input.value = '';
@@ -726,9 +881,9 @@
 
   mic.addEventListener('click', function () {
     unlockAudio();
+    if (busy) { cancelThinking(); return; }
     if (state === 'speak') { stopSpeaking(); return; }
     if (listening) { stopListen(true); return; }
-    if (busy) return;
     startListen();
   });
 
