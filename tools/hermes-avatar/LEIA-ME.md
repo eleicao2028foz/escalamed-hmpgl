@@ -8,3 +8,5 @@
 - Desligar só no seu navegador: `localStorage.hermes3d = 'off'` ou abrir com `?hermes3d=0`.
 - Tirar do site: apagar a linha `<script src="hermes-avatar.js...">` do `index.html` (o rosto antigo volta sozinho)
   ou `git revert` do commit do avatar.
+
+- O girinho (360°) acontece sozinho uns 8–12 s depois de abrir e depois a cada 20–40 s no ocioso. Não é desligado por `prefers-reduced-motion` (no Windows isso é a opção “Efeitos de animação”); só fica um pouco mais suave. Na prévia, use o botão Girinho.

@@ -267,7 +267,8 @@ function buildRobot(face) {
 }
 
 /* ── Avatar ────────────────────────────────────────────────────────────── */
-const SPIN_DUR = 1.9;
+const SPIN_DUR = 1.4;
+const SPIN_DUR_REDUCE = 1.6;
 const smooth = (p) => p * p * (3 - 2 * p);
 const rnd = (a, b) => a + Math.random() * (b - a);
 
@@ -309,8 +310,8 @@ function create(container, opts) {
   let waveT = opts.greet === false ? -1 : 0;   // aceno ao abrir
   const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0, curl: 0.95, lift: 0, sway: 0 };
   let nextBlink = 0.9, blinkT = -1, lookT = 0, lookX = 0, lookY = 0;
-  const spin = { t: -1, a: 0, dir: 0 };
-  let nextSpin = rnd(20, 40);
+  const spin = { t: -1, a: 0, dir: 0, hold: false, dur: SPIN_DUR };
+  let nextSpin = rnd(8, 12);          // primeiro giro cedo; os seguintes a cada 20–40 s
   const gest = { n: '', t: 0, d: 0 };
   let nextGest = rnd(4, 8);
   let raf = 0, running = false, lastT = 0, t = 0, disposed = false, visible = true;
@@ -344,7 +345,17 @@ function create(container, opts) {
     if (running) raf = requestAnimationFrame(frame);
   }
 
-  function startSpin() { if (reduce || spin.t >= 0) return; spin.t = 1e-4; spin.dir = 0; nextSpin = rnd(20, 40); }
+  // O girinho NÃO é bloqueado por prefers-reduced-motion (no Windows, "Efeitos de
+  // animação" desligado ativa isso). Só fica um pouco mais suave. O botão da prévia
+  // (force) gira mesmo no meio de um aceno ou gesto.
+  function startSpin(force) {
+    if (spin.t >= 0) return;
+    if (!force && (calm || state !== 'idle' || waveT >= 0)) return;
+    gest.n = ''; gest.t = 0;
+    spin.t = 1e-4; spin.dir = 0; spin.hold = !!force;
+    spin.dur = reduce ? SPIN_DUR_REDUCE : SPIN_DUR;
+    nextSpin = rnd(20, 40);
+  }
   const GESTS = { nod: 1.7, tilt: 2.6, shrug: 1.3, tap: 1.6, look: 2.8, arm: 2.2 };
   function startGesture(n) { gest.n = n; gest.t = 0; gest.d = GESTS[n]; }
 
@@ -375,17 +386,23 @@ function create(container, opts) {
       if (waveT > dur) waveT = -1;
     }
 
-    // girinho (360°) de vez em quando — só no ocioso; se o estado mudar no meio, termina/volta rápido
+    // girinho (360°) de vez em quando — só dispara sozinho no ocioso. O timer
+    // continua contando durante gestos (eles não adiam o giro para sempre).
+    // Se o estado mudar no meio de um giro automático, termina/volta rápido.
+    const dur = spin.dur || SPIN_DUR;
     if (spin.t < 0) {
-      if (state === 'idle' && waveT < 0 && !calm && gest.n === '') { nextSpin -= dt; if (nextSpin <= 0) startSpin(); }
+      if (state === 'idle' && !calm) {
+        nextSpin -= dt;
+        if (nextSpin <= 0 && waveT < 0) startSpin(false);
+      }
     } else {
-      if (state !== 'idle' && !spin.dir) spin.dir = spin.t / SPIN_DUR > 0.5 ? 2.4 : -2.4;
+      if (state !== 'idle' && !spin.hold && !spin.dir) spin.dir = spin.t / dur > 0.5 ? 2.4 : -2.4;
       spin.t += dt * (spin.dir || 1);
-      if (spin.t >= SPIN_DUR || spin.t <= 0) { spin.t = -1; spin.a = 0; spin.dir = 0; }
-      else spin.a = smooth(spin.t / SPIN_DUR) * Math.PI * 2;
+      if (spin.t >= dur || spin.t <= 0) { spin.t = -1; spin.a = 0; spin.dir = 0; spin.hold = false; }
+      else spin.a = smooth(spin.t / dur) * Math.PI * 2;
     }
     const spinning = spin.t >= 0;
-    const spinLean = spinning ? Math.sin(Math.PI * Math.min(1, spin.t / SPIN_DUR)) : 0;
+    const spinLean = spinning && !reduce ? Math.sin(Math.PI * Math.min(1, spin.t / dur)) : 0;
 
     // gestos sutis no ocioso
     let tapA = 0, shrug = 0, armG = 0;
@@ -452,10 +469,10 @@ function create(container, opts) {
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     wave() { waveT = 0; },
-    spin() { startSpin(); },
+    spin() { startSpin(true); },
     gesture(n) { if (GESTS[n]) startGesture(n); },
     setSpinTimer(sec) { nextSpin = sec; },
-    get debug() { return { spinning: spin.t >= 0, spinAngle: spin.a, nextSpin: nextSpin, gesture: gest.n }; },
+    get debug() { return { spinning: spin.t >= 0, spinAngle: spin.a, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: spin.dur || (reduce ? SPIN_DUR_REDUCE : SPIN_DUR) }; },
     setView(v) { view = v === 'bust' ? 'bust' : 'full'; fit(); },
     setYaw(v) { yaw = v; },
     setVisible(v) { visible = !!v; if (visible && !document.hidden) start(); else stop(); },
