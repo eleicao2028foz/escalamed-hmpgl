@@ -9,4 +9,6 @@
 - Tirar do site: apagar a linha `<script src="hermes-avatar.js...">` do `index.html` (o rosto antigo volta sozinho)
   ou `git revert` do commit do avatar.
 
-- O girinho (360°) acontece sozinho uns 8–12 s depois de abrir e depois a cada 20–40 s no ocioso. Não é desligado por `prefers-reduced-motion` (no Windows isso é a opção “Efeitos de animação”); só fica um pouco mais suave. Na prévia, use o botão Girinho.
+- Passinho de dança: no ocioso, 8–12 s depois de abrir e depois a cada 20–40 s (nunca falando, pensando ou ouvindo). Dura 1,6–2,2 s e sorteia entre 3 variações: `giro` (giro de braços abertos), `step` (step-touch com balanço de ombros e giro de tronco) e `meia` (meia-volta, olhada por cima do ombro e pose final).
+- O robô tem quadril, coluna, pescoço, cotovelos e pernas com joelho (IK de 2 ossos); os pés ficam plantados e trocam o apoio. Não é desligado por `prefers-reduced-motion`; só fica um pouco mais suave (amplitude 65%).
+- Na prévia: botão Passinho (sorteia) e um botão por variação. Via código: `HermesAvatar.site.spin('giro'|'step'|'meia')` (sem argumento sorteia).

@@ -42,10 +42,10 @@
 </div>
 <div class="ctl" id="ctl">
   <button data-s="idle">Ocioso</button><button data-s="listen">Ouvindo</button><button data-s="think">Pensando</button>
-  <button data-s="speak">Falando</button><button data-s="error">Erro</button><button data-a="wave">Acenar 👋</button><button data-a="spin">Girinho 🔄</button>
+  <button data-s="speak">Falando</button><button data-s="error">Erro</button><button data-a="wave">Acenar 👋</button><button data-a="spin">Passinho 💃</button><button data-a="giro">Giro de braços abertos</button><button data-a="step">Step-touch + giro</button><button data-a="meia">Meia-volta + pose</button>
 </div>
 <script>window.HERMES_AVATAR_MANUAL = true;</script>
-<script src="hermes-avatar.js?v=20261128c1"></script>
+<script src="hermes-avatar.js?v=20261128e1"></script>
 <script>
 (function(){
   var q = new URLSearchParams(location.search);
@@ -68,7 +68,7 @@
     avs.forEach(function(a){ a.setLevel(m); }); })(t0);
   document.getElementById('ctl').addEventListener('click', function(e){
     var b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.a === 'wave') avs.forEach(function(a){ a.wave(); }); else if (b.dataset.a === 'spin') avs.forEach(function(a){ a.spin(); }); else set(b.dataset.s);
+    if (b.dataset.a === 'wave') avs.forEach(function(a){ a.wave(); }); else if (b.dataset.a === 'spin') avs.forEach(function(a){ a.spin(); }); else if (b.dataset.a === 'giro' || b.dataset.a === 'step' || b.dataset.a === 'meia') avs.forEach(function(a){ a.spin(b.dataset.a); }); else set(b.dataset.s);
   });
   set(q.get('state') || 'idle');
   window.__avs = avs;

@@ -5,7 +5,7 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   MeshBasicMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
   ExtrudeGeometry, Shape, CanvasTexture, SRGBColorSpace, HemisphereLight, DirectionalLight,
-  PMREMGenerator, ACESFilmicToneMapping, Vector3, MathUtils, AdditiveBlending, Path
+  PMREMGenerator, ACESFilmicToneMapping, Vector3, Quaternion, Box3, MathUtils, AdditiveBlending, Path
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -173,7 +173,12 @@ function buildRobot(face) {
   const at = (o, x, y, z) => { o.position.set(x, y, z); return o; };
 
   const root = new Group();
+  // Hierarquia articulada: body (posição + giro) > hip (quadril, pivô y=.8) > spine (tronco, pivô y=.9) > up (coordenadas absolutas)
   const body = new Group(); root.add(body);
+  const hip = new Group(); hip.position.y = 0.8; body.add(hip);
+  const pelvisUp = new Group(); pelvisUp.position.y = -0.8; hip.add(pelvisUp);
+  const spine = new Group(); spine.position.y = 0.1; hip.add(spine);
+  const up = new Group(); up.position.y = -0.9; spine.add(up);
 
   // sombra suave no chão (transparente)
   const sc = document.createElement('canvas'); sc.width = sc.height = 128;
@@ -183,29 +188,33 @@ function buildRobot(face) {
   const shadow = new Mesh(new PlaneGeometry(1.5, 1.1), new MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, toneMapped: false }));
   shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.002, 0.05); root.add(shadow);
 
-  // Pernas (fixas no chão): quadril, coxa, joelho, canela, tornozelo, pé
   const feet = [];
+  // Pernas articuladas (quadril > joelho > tornozelo), resolvidas por IK no create(): os pés ficam plantados onde a dança mandar
+  const legs = [];
   [-1, 1].forEach((s) => {
-    const lx = s * 0.175, fz = s < 0 ? 0.07 : -0.02;
-    root.add(M(new SphereGeometry(0.09, 18, 14), black, lx, 0.72, 0));
-    root.add(M(new CapsuleGeometry(0.112, 0.06, 6, 20), white, lx, 0.625, fz * 0.4));
-    root.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, lx, 0.53, fz * 0.7));
-    root.add(M(new SphereGeometry(0.106, 20, 16), black, lx, 0.462, fz * 0.8));
-    root.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, lx, 0.395, fz * 0.9));
-    root.add(M(new CylinderGeometry(0.116, 0.148, 0.17, 28), white, lx, 0.31, fz));
-    root.add(M(new CylinderGeometry(0.15, 0.15, 0.034, 28), black, lx, 0.222, fz));
-    const foot = new Group(); foot.position.set(lx, 0.2, fz); root.add(foot);
+    const lx = s * 0.175;
+    const leg = new Group(); leg.position.set(lx, 0.72, 0); body.add(leg);
+    leg.add(M(new SphereGeometry(0.09, 18, 14), black, 0, 0, 0));                         // junta do quadril
+    leg.add(M(new CapsuleGeometry(0.112, 0.06, 6, 20), white, 0, -0.095, 0));             // coxa
+    leg.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, 0, -0.19, 0));
+    const knee = new Group(); knee.position.set(0, -0.258, 0); leg.add(knee);            // joelho
+    knee.add(M(new SphereGeometry(0.106, 20, 16), black, 0, 0, 0));
+    knee.add(M(new CylinderGeometry(0.118, 0.118, 0.03, 24), black, 0, -0.067, 0));
+    knee.add(M(new CylinderGeometry(0.116, 0.148, 0.17, 28), white, 0, -0.152, 0));       // canela
+    knee.add(M(new CylinderGeometry(0.15, 0.15, 0.034, 28), black, 0, -0.24, 0));         // anel do tornozelo
+    const foot = new Group(); foot.position.set(0, -0.262, 0); knee.add(foot);           // tornozelo / pé
     foot.add(M(rb(0.41, 0.19, 0.58, 0.095, 5), white, 0, -0.09, 0.07));
     foot.add(M(rb(0.43, 0.05, 0.6, 0.024, 3), sole, 0, -0.178, 0.07));
     const fl = strip(0.2, 0.03, 0.03, 0.012); fl.position.set(0, -0.15, 0.372); foot.add(fl);
     foot.add(M(rb(0.15, 0.09, 0.05, 0.02, 2), black, 0, -0.07, -0.2));   // calcanhar
     feet.push(foot);
+    legs.push({ leg, knee, foot, s });
   });
 
   // Quadril e tronco
-  body.add(M(rb(0.54, 0.17, 0.4, 0.07), whiteSoft, 0, 0.79, 0));
-  body.add(M(new CylinderGeometry(0.24, 0.26, 0.05, 36), black, 0, 0.865, 0));
-  const torso = new Group(); torso.position.y = 1.08; body.add(torso);
+  pelvisUp.add(M(rb(0.54, 0.17, 0.4, 0.07), whiteSoft, 0, 0.79, 0));
+  pelvisUp.add(M(new CylinderGeometry(0.24, 0.26, 0.05, 36), black, 0, 0.865, 0));
+  const torso = new Group(); torso.position.y = 1.08; up.add(torso);
   torso.add(M(rb(0.72, 0.6, 0.5, 0.23, 6), white));
   // painel recortado no peito (moldura funda + painel levemente saliente)
   torso.add(M(new ExtrudeGeometry(rrShape(0.44, 0.32, 0.07, [0.41, 0.29, 0.06]), { depth: 0.012, bevelEnabled: false }), groove, 0, -0.06, 0.247));
@@ -247,7 +256,7 @@ function buildRobot(face) {
   const armL = arm(1);    // braço esquerdo (acena)
 
   // Cabeça
-  const head = new Group(); head.position.set(0, 1.93, 0); body.add(head);
+  const head = new Group(); head.position.set(0, 1.93, 0); up.add(head);
   head.add(M(rb(1.3, 0.95, 0.9, 0.34, 8), white));
   // moldura (bezel) em volta da tela + vidro preto
   head.add(M(new ExtrudeGeometry(rrShape(0.92, 0.66, 0.16, [0.86, 0.6, 0.12]), { depth: 0.03, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.008, bevelSegments: 3, curveSegments: 10 }), whiteSoft, 0, 0, 0.436));
@@ -263,14 +272,172 @@ function buildRobot(face) {
     ring.rotation.y = Math.PI / 2; ring.rotation.z = Math.PI * 0.72; head.add(ring); rings.push(ring);
   });
 
-  return { root, body, torso, head, armR, armL, rings, feet, shadow, shTex };
+  return { root, body, hip, spine, up, torso, head, armR, armL, rings, feet, legs, shadow, shTex };
 }
 
 /* ── Avatar ────────────────────────────────────────────────────────────── */
-const SPIN_DUR = 1.4;
-const SPIN_DUR_REDUCE = 1.6;
-const smooth = (p) => p * p * (3 - 2 * p);
+/* ── Passinho de dança (articulado) ───────────────────────────────────────────
+   Cada variação é uma função do tempo normalizado p∈[0,1] que devolve a pose do corpo:
+   giro do corpo (psi), deslocamento/agachar (bx,by,bz), quadril (h*), tronco (s*), cabeça (hd*),
+   braços (aL/aR) e pés no CHÃO (feet, em coordenadas do mundo — as pernas fazem IK até eles).
+   O corpo gira em etapas: o quadril puxa, o tronco e a cabeça ficam um pouco atrás. */
+const TAU = Math.PI * 2;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const clampN = (x, a, b) => Math.max(a, Math.min(b, x));
+const sst = (a, b, x) => { const u = clamp01((x - a) / (b - a)); return u * u * (3 - 2 * u); };
+const e3 = (x) => { x = clamp01(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const bell = (a, b, x) => Math.sin(Math.PI * clamp01((x - a) / (b - a)));
+const L1 = 0.258, L2 = 0.262, HIP_Y = 0.72, ANKLE_Y = 0.2, HIP_X = 0.175;
+const REST_FEET = [{ x: -0.175, z: 0.07 }, { x: 0.175, z: -0.02 }];
+const DANCES = {
+  giro: { dur: 2.0, nome: 'giro de braços abertos' },
+  step: { dur: 2.1, nome: 'step-touch com balanço de ombros e giro' },
+  meia: { dur: 2.1, nome: 'meia-volta com olhada e pose final' }
+};
+const DANCE_KEYS = Object.keys(DANCES);
+const toeLift = (h) => h >= 0 ? 0.36 * Math.sin(h) + 0.2 * (1 - Math.cos(h)) : 0.2 * (Math.sin(-h) + Math.cos(h) - 1);
+const world = (ox, oz, psi, bx, bz) => ({ x: bx + ox * Math.cos(psi) + oz * Math.sin(psi), z: bz - ox * Math.sin(psi) + oz * Math.cos(psi) });
+const arm0 = () => ({ w: 0, sx: 0, out: 0, bend: 0, ex: 0, curl: 0.3 });
+
+function danceFrame(kind, p, k) {
+  const F = { psi: 0, bx: 0, by: 0, bz: 0, hx: 0, hy: 0, hz: 0, sx: 0, sy: 0, sz: 0, hdx: 0, hdy: 0, hdz: 0, happy: 0, brow: 0, aL: arm0(), aR: arm0(), feet: [] };
+  const wAll = sst(0, 0.07, p) * (1 - sst(0.9, 1, p));
+  const footPair = (ox0, oz0, ox1, oz1, h, psi, bx, bz) => {
+    const lift = toeLift(h);
+    const a = world(-ox0, oz0, psi, bx, bz), b = world(ox1, oz1, psi, bx, bz);
+    F.feet = [{ x: a.x, z: a.z, lift, yaw: 0, heel: h }, { x: b.x, z: b.z, lift, yaw: 0, heel: h }];
+    return lift;
+  };
+  const setArms = (wl, wr, L, R) => { Object.assign(F.aL, L, { w: wl }); Object.assign(F.aR, R, { w: wr }); };
+
+  if (kind === 'giro') {
+    // 1) prepara (joelhos dobram, braços para trás, tronco contra-gira) 2) quadril puxa o giro, braços abertos 3) pousa com bounce
+    const seg = (q) => TAU * e3(clamp01((q - 0.22) / 0.56));
+    const psi = seg(p), lead = clampN(seg(p + 0.035) - psi, -0.55, 0.55);
+    const prep = sst(0, 0.2, p) * (1 - sst(0.2, 0.32, p)), land = bell(0.8, 0.95, p);
+    const stance = sst(0.12, 0.28, p) * (1 - sst(0.8, 0.9, p));
+    const h = 0.34 * k * bell(0.2, 0.8, p);
+    const u = clamp01((p - 0.22) / 0.56);
+    F.psi = psi;
+    F.hy = lead * 1.0; F.sy = -lead * 1.5 - 0.4 * prep * k; F.hdy = -lead * 0.55;
+    F.hz = 0.06 * k * Math.sin(TAU * 1.5 * u) * sst(0.22, 0.3, p) * (1 - sst(0.75, 0.8, p));
+    F.sz = -F.hz * 0.8;
+    F.hdx = -0.12 * sst(0.8, 0.9, p) * (1 - sst(0.95, 1, p)); F.hdz = 0.1 * k * Math.sin(TAU * 1.5 * u + 1) * bell(0.22, 0.78, p);
+    const lift = footPair(lerpN(HIP_X, 0.09, stance), lerpN(0.07, 0.04, stance), lerpN(HIP_X, 0.09, stance), lerpN(-0.02, -0.03, stance), h, psi, 0, 0);
+    F.by = -0.10 * k * prep + lift * 0.85 - 0.07 * k * land;
+    const open = sst(0.16, 0.32, p) * (1 - sst(0.82, 0.96, p)), pre = 1 - sst(0.14, 0.3, p);
+    const out = lerpN(0.4, 1.45, sst(0.16, 0.34, p)) + 0.2 * k * Math.sin(TAU * 1.5 * u) * open - 0.35 * sst(0.84, 0.95, p);
+    const A = { sx: lerpN(0.6, -0.05, 1 - pre), out, bend: 0.12 + 0.1 * Math.sin(TAU * 1.5 * u + 1) * open, ex: -0.1, curl: 0.2 };
+    setArms(wAll, wAll, A, A);
+    F.happy = 0.85 * sst(0.8, 0.88, p) * (1 - sst(0.96, 1, p)); F.brow = 0.3 * open;
+  } else if (kind === 'step') {
+    // balanço lateral com step-touch (peso passa de um pé para o outro, pé livre toca ao lado), ombros balançam, depois giro rápido e pose
+    const wide = sst(0, 0.1, p) * (1 - sst(0.5, 0.62, p));
+    const sway = (p > 0.1 && p < 0.58) ? Math.sin(TAU * (p - 0.1) / 0.48) : 0;
+    const beat = Math.sin(TAU * (p - 0.1) / 0.24) * (p > 0.1 && p < 0.58 ? 1 : 0);
+    const seg = (q) => TAU * e3(clamp01((q - 0.6) / 0.3));
+    const psi = seg(p), lead = clampN(seg(p + 0.035) - psi, -0.55, 0.55);
+    const gather = sst(0.5, 0.62, p) * (1 - sst(0.9, 1, p));
+    const tx0 = lerpN(HIP_X, 0.27, wide);
+    F.psi = psi;
+    F.bx = 0.1 * k * sway;
+    F.sz = 0.1 * k * sway; F.hz = -0.07 * k * sway; F.hdz = -0.09 * k * sway;
+    F.hy = lead; F.sy = -lead * 1.5; F.hdy = -lead * 0.55;
+    // pés: pé livre sai e volta tocando ao lado do pé de apoio
+    const t1 = sst(0.12, 0.22, p) * (1 - sst(0.24, 0.34, p)), t2 = sst(0.36, 0.46, p) * (1 - sst(0.48, 0.58, p));
+    const gx = gather;
+    const fx0 = lerpN(-tx0 + 0.13 * t1, -0.09, gx), fx1 = lerpN(tx0 - 0.13 * t2, 0.09, gx);
+    const h = 0.34 * k * bell(0.62, 0.9, p);
+    const tl = toeLift(h);
+    const hh0 = h + 0.3 * k * bell(0.14, 0.32, p), hh1 = h + 0.3 * k * bell(0.38, 0.56, p);
+    const lift0 = 0.03 * k * bell(0.12, 0.34, p) + toeLift(hh0), lift1 = 0.03 * k * bell(0.36, 0.58, p) + toeLift(hh1);
+    const a = world(fx0, lerpN(0.07, 0.04, gx), psi, 0, 0), b = world(fx1, lerpN(-0.02, -0.03, gx), psi, 0, 0);
+    // quando o corpo se desloca de lado, os pés ficam no chão (coordenadas do mundo, já que psi=0 fora do giro)
+    F.feet = [{ x: a.x, z: a.z, lift: lift0, yaw: 0, heel: hh0 }, { x: b.x, z: b.z, lift: lift1, yaw: 0, heel: hh1 }];
+    const land = bell(0.9, 1, p);
+    F.by = -0.05 * k * bell(0, 0.1, p) - 0.025 * k * Math.abs(beat) * 0.6 + tl * 0.85 - 0.06 * k * land - 0.02 * k * Math.abs(Math.sin(TAU * (p - 0.1) / 0.24)) * (p > 0.1 && p < 0.58 ? 1 : 0);
+    // braços: "empurrando" no ritmo, depois abertos no giro e em V na pose
+    const pump = Math.sin(TAU * (p - 0.1) / 0.24);
+    const swingW = sst(0.04, 0.14, p) * (1 - sst(0.54, 0.62, p));
+    const spinW = sst(0.58, 0.64, p) * (1 - sst(0.88, 0.93, p));
+    const poseW = sst(0.9, 0.93, p) * (1 - sst(0.985, 1, p));
+    const wA = Math.max(swingW, spinW, poseW);
+    const A = { sx: 0.3 * pump * k * swingW * (1 - spinW), out: lerpN(0.78, 1.2, spinW) + 1.0 * poseW + 0.12 * k * pump * swingW, bend: lerpN(1.1, 0.25, spinW) - 0.1 * poseW, ex: lerpN(-0.55, -0.1, spinW), curl: lerpN(0.7, 0.2, spinW) };
+    const B = Object.assign({}, A, { sx: -A.sx });
+    setArms(wA, wA, A, B);
+    F.happy = 0.9 * sst(0.9, 0.94, p) * (1 - sst(0.985, 1, p)); F.brow = 0.25 * swingW + 0.3 * spinW;
+  } else {
+    // meia-volta: quadril puxa, olha por cima do ombro com bounce nos quadris, completa a volta e fecha numa pose
+    const h1 = 0.7 * Math.PI;
+    let psi;
+    if (p < 0.36) psi = h1 * e3((p - 0.12) / 0.24);
+    else if (p < 0.5) psi = h1 + 0.03 * Math.PI * sst(0.36, 0.5, p);
+    else psi = h1 + 0.03 * Math.PI + (TAU - h1 - 0.03 * Math.PI) * e3((p - 0.5) / 0.24);
+    const psiAt = (q) => { if (q < 0.12) return 0; if (q < 0.36) return h1 * e3((q - 0.12) / 0.24); if (q < 0.5) return h1 + 0.03 * Math.PI * sst(0.36, 0.5, q); if (q < 0.74) return h1 + 0.03 * Math.PI + (TAU - h1 - 0.03 * Math.PI) * e3((q - 0.5) / 0.24); return TAU; };
+    const lead = clampN(psiAt(p + 0.035) - psi, -0.55, 0.55);
+    const prep = sst(0, 0.12, p) * (1 - sst(0.12, 0.2, p));
+    const look = sst(0.3, 0.4, p) * (1 - sst(0.5, 0.58, p));
+    const wig = Math.sin(TAU * 2 * (p - 0.36) / 0.14) * look;
+    const pose = sst(0.74, 0.8, p) * (1 - sst(0.92, 1, p));
+    const land = bell(0.74, 0.82, p);
+    const stance = sst(0.08, 0.2, p) * (1 - sst(0.72, 0.8, p));
+    const h = 0.3 * k * (bell(0.14, 0.72, p));
+    F.psi = psi;
+    F.hy = lead; F.sy = -lead * 1.5 - 1.0 * look - 0.25 * prep * k; F.hdy = -lead * 0.55 - 0.8 * look + 0.2 * pose;
+    F.hz = 0.1 * k * wig - 0.07 * k * pose; F.sz = -0.05 * wig; F.hdz = 0.16 * k * pose;
+    F.hdx = -0.1 * pose;
+    // pés: juntos para girar; na pose o pé direito vai à frente com calcanhar no chão
+    const lift = toeLift(h);
+    const pop = pose;
+    const a = world(-lerpN(HIP_X, 0.1, stance), lerpN(0.07, 0.04, stance), psi, 0, 0), b = world(lerpN(HIP_X, 0.1, stance) + 0.04 * pop, lerpN(-0.02, -0.03, stance) + 0.15 * pop, psi, 0, 0);
+    const hb = h - 0.3 * pop;
+    F.feet = [{ x: a.x, z: a.z, lift, yaw: 0, heel: h }, { x: b.x, z: b.z, lift: toeLift(hb), yaw: 0.35 * pop, heel: hb }];
+    F.by = -0.06 * k * prep + lift * 0.85 - 0.03 * k * look * (1 - Math.cos(TAU * 2 * (p - 0.36) / 0.14)) * 0.5 - 0.07 * k * land;
+    const hands = look;                                      // mãos na cintura enquanto olha para trás
+    const A0 = { sx: 0.12, out: 0.62, bend: 1.75, ex: -0.25, curl: 1.0 };
+    const spinW = sst(0.12, 0.2, p) * (1 - sst(0.3, 0.38, p)) + sst(0.5, 0.56, p) * (1 - sst(0.72, 0.78, p));
+    const open = { sx: 0, out: 1.1, bend: 0.2, ex: -0.1, curl: 0.25 };
+    const wA = Math.max(hands, spinW, pose);
+    const mix = (A, B, t) => ({ sx: lerpN(A.sx, B.sx, t), out: lerpN(A.out, B.out, t), bend: lerpN(A.bend, B.bend, t), ex: lerpN(A.ex, B.ex, t), curl: lerpN(A.curl, B.curl, t) });
+    const baseSpin = mix(A0, open, clamp01(spinW * 1.2));
+    const vArm = { sx: -0.1, out: 2.4, bend: 0.2, ex: -0.1, curl: 0.2 };                 // braço esquerdo em V na pose
+    const aLpose = mix(baseSpin, vArm, pose);
+    const aRpose = mix(baseSpin, { sx: 0.12, out: 0.62, bend: 1.75, ex: -0.25, curl: 1.0 }, Math.max(pose, hands));
+    setArms(wA, wA, aLpose, aRpose);
+    F.happy = 0.95 * pose; F.brow = 0.35 * pose + 0.25 * look;
+  }
+  // fora do giro, tudo que é "pose" respeita a rampa de entrada/saída
+  F.by *= 1; F.hdy *= 1;
+  F.wAll = wAll;
+  return F;
+}
+function lerpN(a, b, t) { return a + (b - a) * t; }
 const rnd = (a, b) => a + Math.random() * (b - a);
+
+/* IK de perna em 2 ossos: leva o tornozelo até T (coordenadas do corpo, relativas ao quadril); joelho dobra para a frente. */
+const _dir = new Vector3(), _ax = new Vector3(), _th = new Vector3(), _sh = new Vector3(), _T = new Vector3();
+const _qh = new Quaternion(), _qs = new Quaternion(), _qd = new Quaternion(), _qt = new Quaternion();
+const V_DOWN = new Vector3(0, -1, 0), V_FWD = new Vector3(0, 0, 1), V_X = new Vector3(1, 0, 0), V_Y = new Vector3(0, 1, 0);
+function solveLeg(Lg, T, yaw, heel, tap) {
+  let D = T.length();
+  const maxD = L1 + L2 - 0.0015;
+  if (D > maxD) { T.multiplyScalar(maxD / D); D = maxD; }
+  if (D < 0.2) { T.multiplyScalar(0.2 / Math.max(D, 1e-4)); D = 0.2; }
+  _dir.copy(T).divideScalar(D);
+  const alpha = Math.acos(clampN((L1 * L1 + D * D - L2 * L2) / (2 * L1 * D), -1, 1));
+  _ax.crossVectors(_dir, V_FWD);
+  if (_ax.lengthSq() < 1e-6) _ax.set(-1, 0, 0);
+  _ax.normalize();
+  _th.copy(_dir).applyAxisAngle(_ax, alpha);
+  _qh.setFromUnitVectors(V_DOWN, _th);
+  _sh.copy(T).addScaledVector(_th, -L1).normalize();
+  _qs.setFromUnitVectors(V_DOWN, _sh);
+  Lg.leg.quaternion.copy(_qh);
+  Lg.knee.quaternion.copy(_qh).invert().multiply(_qs);
+  _qd.setFromAxisAngle(V_Y, yaw); _qt.setFromAxisAngle(V_X, heel); _qd.multiply(_qt);
+  Lg.foot.quaternion.copy(_qs).invert().multiply(_qd);
+  if (tap) { _qt.setFromAxisAngle(V_X, -tap); Lg.foot.quaternion.multiply(_qt); }
+}
 
 function create(container, opts) {
   opts = opts || {};
@@ -310,7 +477,8 @@ function create(container, opts) {
   let waveT = opts.greet === false ? -1 : 0;   // aceno ao abrir
   const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0, curl: 0.95, lift: 0, sway: 0 };
   let nextBlink = 0.9, blinkT = -1, lookT = 0, lookX = 0, lookY = 0;
-  const spin = { t: -1, a: 0, dir: 0, hold: false, dur: SPIN_DUR };
+  const dance = { on: false, kind: '', t: 0, p: 0, dur: 0, dir: 0, hold: false, psi: 0, F: null };
+  let lastKind = '';
   let nextSpin = rnd(8, 12);          // primeiro giro cedo; os seguintes a cada 20–40 s
   const gest = { n: '', t: 0, d: 0 };
   let nextGest = rnd(4, 8);
@@ -345,15 +513,17 @@ function create(container, opts) {
     if (running) raf = requestAnimationFrame(frame);
   }
 
-  // O girinho NÃO é bloqueado por prefers-reduced-motion (no Windows, "Efeitos de
-  // animação" desligado ativa isso). Só fica um pouco mais suave. O botão da prévia
-  // (force) gira mesmo no meio de um aceno ou gesto.
-  function startSpin(force) {
-    if (spin.t >= 0) return;
+  // O passinho NÃO é bloqueado por prefers-reduced-motion (no Windows, "Efeitos de
+  // animação" desligado ativa isso). Com reduced-motion ele fica mais suave (amplitude menor).
+  // `force` (botão da prévia) dança mesmo no meio de um aceno ou gesto.
+  function startSpin(force, kind) {
+    if (dance.on) return;
     if (!force && (calm || state !== 'idle' || waveT >= 0)) return;
     gest.n = ''; gest.t = 0;
-    spin.t = 1e-4; spin.dir = 0; spin.hold = !!force;
-    spin.dur = reduce ? SPIN_DUR_REDUCE : SPIN_DUR;
+    let k = kind && DANCES[kind] ? kind : '';
+    if (!k) { do { k = DANCE_KEYS[Math.floor(Math.random() * DANCE_KEYS.length)]; } while (k === lastKind && DANCE_KEYS.length > 1); }
+    lastKind = k;
+    dance.on = true; dance.kind = k; dance.t = 1e-4; dance.p = 0; dance.dur = DANCES[k].dur; dance.dir = 0; dance.hold = !!force; dance.F = null; dance.psi = 0;
     nextSpin = rnd(20, 40);
   }
   const GESTS = { nod: 1.7, tilt: 2.6, shrug: 1.3, tap: 1.6, look: 2.8, arm: 2.2 };
@@ -386,23 +556,22 @@ function create(container, opts) {
       if (waveT > dur) waveT = -1;
     }
 
-    // girinho (360°) de vez em quando — só dispara sozinho no ocioso. O timer
-    // continua contando durante gestos (eles não adiam o giro para sempre).
-    // Se o estado mudar no meio de um giro automático, termina/volta rápido.
-    const dur = spin.dur || SPIN_DUR;
-    if (spin.t < 0) {
+    // passinho de dança de vez em quando — só dispara sozinho no ocioso. O timer continua contando
+    // durante gestos. Se o estado mudar no meio de um passinho automático, ele termina (ou desfaz) rápido.
+    if (!dance.on) {
       if (state === 'idle' && !calm) {
         nextSpin -= dt;
         if (nextSpin <= 0 && waveT < 0) startSpin(false);
       }
     } else {
-      if (state !== 'idle' && !spin.hold && !spin.dir) spin.dir = spin.t / dur > 0.5 ? 2.4 : -2.4;
-      spin.t += dt * (spin.dir || 1);
-      if (spin.t >= dur || spin.t <= 0) { spin.t = -1; spin.a = 0; spin.dir = 0; spin.hold = false; }
-      else spin.a = smooth(spin.t / dur) * Math.PI * 2;
+      if (state !== 'idle' && !dance.hold && !dance.dir) dance.dir = dance.t / dance.dur < 0.2 ? -2.4 : 2.4;
+      dance.t += dt * (dance.dir || 1);
+      if (dance.t >= dance.dur || dance.t <= 0) { dance.on = false; dance.dir = 0; dance.hold = false; dance.psi = 0; dance.F = null; }
+      else { dance.p = dance.t / dance.dur; dance.F = danceFrame(dance.kind, dance.p, reduce ? 0.65 : 1); dance.psi = dance.F.psi; }
     }
-    const spinning = spin.t >= 0;
-    const spinLean = spinning && !reduce ? Math.sin(Math.PI * Math.min(1, spin.t / dur)) : 0;
+    const F = dance.on ? dance.F : null;
+    const spinning = dance.on;
+    if (F) { happy = Math.max(happy, F.happy); brow += F.brow; tx *= 0.3; ty *= 0.3; }
 
     // gestos sutis no ocioso
     let tapA = 0, shrug = 0, armG = 0;
@@ -425,33 +594,55 @@ function create(container, opts) {
 
     s.lx = damp(s.lx, tx, 7, dt); s.ly = damp(s.ly, ty, 7, dt);
     s.brow = damp(s.brow, brow, 8, dt); s.open = damp(s.open, open, 10, dt); s.happy = damp(s.happy, happy, 9, dt);
-    s.headX = damp(s.headX, hx, 5, dt); s.headY = damp(s.headY, hy, 4, dt); s.headZ = damp(s.headZ, hz + spinLean * 0.05, 4, dt);
+    s.headX = damp(s.headX, hx, 5, dt); s.headY = damp(s.headY, hy, 4, dt); s.headZ = damp(s.headZ, hz, 4, dt);
     s.lift = damp(s.lift, shrug, 10, dt);
 
-    // corpo: respiração + balanço (e transferência de peso)
+    // corpo: respiração + balanço; a dança move o corpo todo (agachar, quadril, tronco, giro)
     const br = Math.sin(t * 1.6) * m;
     const shift = Math.sin(t * 0.21) * 0.012 * m;
-    R.body.position.set(shift, br * 0.012 + spinLean * 0.015, 0);
+    const bx = F ? F.bx : 0, bz = F ? F.bz : 0, by = (F ? F.by : 0) - 0.01, psi = F ? F.psi : 0;
+    R.body.position.set(bx, by, bz);
+    R.body.rotation.y = psi;
+    R.hip.rotation.set(F ? F.hx : 0, F ? F.hy : 0, (F ? F.hz : 0) + Math.sin(t * 0.8) * 0.012 * m + shift * 0.8);
+    R.spine.rotation.set(F ? F.sx : 0, F ? F.sy : 0, F ? F.sz : 0);
+    R.up.position.y = -0.9 + br * 0.012;
     R.torso.scale.set(1 + br * 0.006, 1 + br * 0.01, 1 + br * 0.006);
-    R.root.rotation.y = yaw + spin.a + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
-    R.body.rotation.z = Math.sin(t * 0.8) * 0.012 * m + shift * 0.8;
-    R.head.rotation.set(s.headX + Math.sin(t * 1.6 + 0.6) * 0.01 * m, s.headY, s.headZ);
-    R.feet[1].rotation.x = -tapA;
-    // braço direito: mão na cintura (ombros sobem no encolher)
+    R.root.rotation.y = yaw + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
+    R.head.rotation.set(s.headX + Math.sin(t * 1.6 + 0.6) * 0.01 * m + (F ? F.hdx : 0), s.headY + (F ? F.hdy : 0), s.headZ + (F ? F.hdz : 0));
+    // pernas: IK até os pés (no chão), compensando a posição/giro do corpo
+    const cs = Math.cos(psi), sn = Math.sin(psi);
+    R.legs.forEach((Lg, i) => {
+      const f = F && F.feet[i];
+      const fx = f ? f.x : REST_FEET[i].x, fz = f ? f.z : REST_FEET[i].z;
+      const lift = f ? f.lift : 0, heel = f ? f.heel : 0, yw = f ? f.yaw : 0;
+      const dx = fx - bx, dz = fz - bz;
+      _T.set(dx * cs - dz * sn - Lg.s * HIP_X, ANKLE_Y + lift - by - HIP_Y, dx * sn + dz * cs);
+      solveLeg(Lg, _T, yw, heel, i === 1 ? tapA : 0);
+    });
+    // braços: pose de repouso (direito na cintura, esquerdo solto/gesticulando/acenando) misturada com a pose da dança
     R.armR.shoulder.position.y = 0.17 + s.lift * 0.035;
     R.armL.shoulder.position.y = 0.17 + s.lift * 0.035;
-    R.armR.shoulder.rotation.set(0.12, 0, -0.62 + br * 0.01);
-    R.armR.elbow.rotation.set(-0.25, 0, 1.75);
-    R.armR.hand.rotation.set(0, 0, 0.3);
-    // braço esquerdo: solto, gesticulando ao falar, ou acenando
     const talk = state === 'speak' ? lvl : 0;
     const wv = Math.sin(waveT * 9) * wave;
-    R.armL.shoulder.rotation.set(lerp(-0.12 - talk * 0.25 - armG * 0.2, 0.3, wave), 0, lerp(0.16 + br * 0.01 + talk * 0.2 + s.lift * 0.1 + armG * 0.22, 2.25, wave));
-    R.armL.elbow.rotation.set(lerp(-0.35 - talk * 0.5 - armG * 0.9, 0, wave), 0, lerp(-0.08 + talk * 0.1, 0.7 + wv * 0.4, wave));
+    const restR = { sx: 0.12, out: 0.62 - br * 0.01, ex: -0.25, bend: 1.75, curl: 1.0 };
+    const restL = {
+      sx: lerp(-0.12 - talk * 0.25 - armG * 0.2, 0.3, wave),
+      out: lerp(0.16 + br * 0.01 + talk * 0.2 + s.lift * 0.1 + armG * 0.22, 2.25, wave),
+      ex: lerp(-0.35 - talk * 0.5 - armG * 0.9, 0, wave),
+      bend: lerp(0.08 - talk * 0.1, -(0.7 + wv * 0.4), wave),
+      curl: lerp(0.95 - talk * 0.5 - armG * 0.6, 0.12, wave)
+    };
+    const poseArm = (arm, rest, A) => {
+      const w = A ? A.w : 0, sg = arm.s;
+      arm.shoulder.rotation.set(lerp(rest.sx, A ? A.sx : 0, w), 0, sg * lerp(rest.out, A ? A.out : 0, w));
+      arm.elbow.rotation.set(lerp(rest.ex, A ? A.ex : 0, w), 0, -sg * lerp(rest.bend, A ? A.bend : 0, w));
+      const c = lerp(rest.curl, A ? A.curl : 0, w);
+      arm.fingers.forEach((f) => { f[0].rotation.z = -sg * c * 1.15; f[1].rotation.z = -sg * c * 1.25; });
+    };
+    poseArm(R.armR, restR, F && F.aR);
+    poseArm(R.armL, restL, F && F.aL);
+    R.armR.hand.rotation.set(0, 0, 0.3 * (1 - (F ? F.aR.w : 0)));
     R.armL.hand.rotation.set(0, lerp(0, 0.4, wave), wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25);
-    const curlL = lerp(0.95 - talk * 0.5 - armG * 0.6, 0.12, wave);
-    R.armL.fingers.forEach((f, i) => { f[0].rotation.z = -R.armL.s * curlL * 1.15; f[1].rotation.z = -R.armL.s * curlL * 1.25; });
-    R.armR.fingers.forEach((f) => { f[0].rotation.z = -R.armR.s * 1.1; f[1].rotation.z = -R.armR.s * 1.3; });
     // anéis das orelhas pulsam com a voz / ao ouvir
     const glow = state === 'speak' ? 0.6 + lvl * 0.4 : state === 'listen' ? 0.7 + Math.sin(t * 5) * 0.3 : state === 'think' ? 0.6 + Math.sin(t * 3) * 0.25 : 0.9;
     R.rings.forEach((r) => { r.material.opacity = glow; });
@@ -469,10 +660,20 @@ function create(container, opts) {
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     wave() { waveT = 0; },
-    spin() { startSpin(true); },
+    spin(kind) { startSpin(true, kind); },
+    dance(kind) { startSpin(true, kind); },
+    advance(dt) { step(dt); },
     gesture(n) { if (GESTS[n]) startGesture(n); },
     setSpinTimer(sec) { nextSpin = sec; },
-    get debug() { return { spinning: spin.t >= 0, spinAngle: spin.a, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: spin.dur || (reduce ? SPIN_DUR_REDUCE : SPIN_DUR) }; },
+    get debug() { return { spinning: dance.on, spinAngle: dance.psi, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: dance.dur || 0, kind: dance.kind, p: dance.p, kinds: DANCE_KEYS.slice(), lastKind: lastKind }; },
+    // medições para os testes: pé abaixo do chão? mão dentro do corpo?
+    probe() {
+      R.root.updateMatrixWorld(true);
+      const fy = R.feet.map((f) => new Box3().setFromObject(f).min.y);
+      const hp = new Vector3(), res = [];
+      [R.armR, R.armL].forEach((a) => { a.hand.getWorldPosition(hp); const l = R.torso.worldToLocal(hp.clone()); const hd = R.head.worldToLocal(hp.clone()); res.push({ torso: Math.abs(l.x) < 0.33 && Math.abs(l.y) < 0.28 && l.z > -0.22 && l.z < 0.22, head: Math.abs(hd.x) < 0.6 && Math.abs(hd.y) < 0.44 && Math.abs(hd.z) < 0.42 }); });
+      return { footMinY: Math.min(fy[0], fy[1]), feetY: fy, hands: res, psi: dance.psi, p: dance.p };
+    },
     setView(v) { view = v === 'bust' ? 'bust' : 'full'; fit(); },
     setYaw(v) { yaw = v; },
     setVisible(v) { visible = !!v; if (visible && !document.hidden) start(); else stop(); },
