@@ -240,6 +240,7 @@
     playResolve = null;
     if (done) done();
     if (state === 'speak') setState('idle');
+    if (typeof haltAvisosUi === 'function') haltAvisosUi();
   }
 
   async function sessionToken() {
@@ -568,14 +569,15 @@
   // Fala a resposta por pedaços: o 1º pedaço (curto) é pedido já; assim que fica pronto, o próximo
   // começa a ser preparado enquanto o anterior toca. Se a voz online falha, o que falta é dito
   // pela voz do aparelho, a partir do início do pedaço interrompido (nunca repete o que já foi dito).
-  async function speakReply(text, my, cachedBufs) {
+  async function speakReply(text, my, cachedBufs, opts) {
+    const quiet = !!(opts && opts.quiet);
     const gen = speakGen;
     const alive = function () { return my === turn && gen === speakGen; };
     const chunks = V.splitSpeech(text);
-    if (!chunks.length) { answerInFlight = false; mainSpeaking = false; if (alive() && state !== 'idle') setState('idle'); return; }
+    if (!chunks.length) { answerInFlight = false; mainSpeaking = false; if (alive() && state !== 'idle' && !quiet) setState('idle'); return false; }
     const bufs = [];
     if (cachedBufs) cachedBufs.forEach(function (b, i) { bufs[i] = b; });
-    lastReply = { text: text, bufs: bufs };
+    if (!quiet) lastReply = { text: text, bufs: bufs };
     answerInFlight = true;
     const freeAt = fillerMgr ? fillerMgr.reserveAnswer() : 0;   // se o "hum" já tocou, espera ele acabar
     const jobs = [];
@@ -591,12 +593,12 @@
     let fallbackFrom = -1;
     for (let i = 0; i < chunks.length; i++) {
       const buf = await jobs[i];
-      if (!alive()) return;
+      if (!alive()) return false;
       if (!buf) { fallbackFrom = i; break; }
       bufs[i] = buf;
       startJob(i + 1);                                 // prepara o próximo enquanto este toca
       if (i === 0) {
-        if (!(await waitUntilCtx(freeAt, my, gen))) return;
+        if (!(await waitUntilCtx(freeAt, my, gen))) return false;
       }
       mainSpeaking = true;
       let played = false;
@@ -606,10 +608,10 @@
           await order[k](buf, my, gen);
           played = true;
         } catch (e) {
-          if (!alive()) return;
+          if (!alive()) return false;
         }
       }
-      if (!alive()) return;
+      if (!alive()) return false;
       if (!played) { fallbackFrom = i; break; }
       spoke = true;
     }
@@ -617,11 +619,12 @@
       mainSpeaking = true;
       const rest = chunks.slice(fallbackFrom).join(' ');
       const said = await playFallback(rest, my, gen);
-      if (!alive()) return;
+      if (!alive()) return false;
       spoke = spoke || said;
     }
     answerInFlight = false;
     mainSpeaking = false;
+    if (quiet) return !!(alive() && spoke);
     speakerBtn.hidden = false;
     markPending(!spoke);
     if (!spoke && IS_IOS) showStatus('Toque no 🔊 para ouvir a resposta.', 'status');
@@ -631,6 +634,7 @@
     } else if (state === 'think') {
       setState('idle');
     }
+    return spoke;
   }
 
   function repeatSpeech() {
@@ -856,6 +860,134 @@
     if (!nextBlink) nextBlink = performance.now() + 700;
     requestAnimationFrame(faceFrame);
   }
+
+  // ── Avisos pré-programados (hermes-avisos.js) ────────────────────────────
+  const AVISOS_KEY = 'escalamed.hermesAvisosOuvidos';
+  const AVISOS_EMPTY = 'Não tem nenhum aviso novo por enquanto.';
+  const avisosBtn = document.getElementById('hermesAvisosBtn');
+  const avisosBadge = document.getElementById('hermesAvisosBadge');
+  const avisosLabel = document.getElementById('hermesAvisosLabel');
+  let avisosOn = false;
+
+  function readHeard() {
+    try {
+      const raw = localStorage.getItem(AVISOS_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr.map(String) : []);
+    } catch (e) { return new Set(); }
+  }
+  function writeHeard(set) {
+    try { localStorage.setItem(AVISOS_KEY, JSON.stringify(Array.from(set))); } catch (e) { /* privado/cheio */ }
+  }
+  function parseWhen(s) {
+    if (!s) return null;
+    const d = new Date(s);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  function activeAvisos(now) {
+    now = now || new Date();
+    const list = Array.isArray(window.HERMES_AVISOS) ? window.HERMES_AVISOS : [];
+    const heard = readHeard();
+    const out = [];
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i];
+      if (!a || !a.id || a.texto == null) continue;
+      const texto = String(a.texto).trim();
+      if (!texto) continue;
+      const start = parseWhen(a.inicio || a.dataInicio);
+      const end = parseWhen(a.fim || a.dataFim);
+      if (start && now < start) continue;
+      if (end && now > end) continue;
+      if (heard.has(String(a.id))) continue;
+      out.push(a);
+    }
+    out.sort(function (a, b) {
+      const dp = (Number(b.prioridade) || 0) - (Number(a.prioridade) || 0);
+      return dp !== 0 ? dp : 0;
+    });
+    return out;
+  }
+  function haltAvisosUi() {
+    avisosOn = false;
+    if (avisosBtn) {
+      avisosBtn.classList.remove('is-playing');
+      avisosBtn.setAttribute('aria-pressed', 'false');
+    }
+    if (avisosLabel) avisosLabel.textContent = 'Ouvir avisos';
+    updateAvisosBadge();
+  }
+  function updateAvisosBadge() {
+    if (!avisosBadge || !avisosBtn) return;
+    const n = activeAvisos().length;
+    if (n > 0) {
+      avisosBadge.hidden = false;
+      avisosBadge.textContent = n > 9 ? '9+' : String(n);
+      avisosBtn.classList.add('has-new');
+      avisosBtn.setAttribute('aria-label', n === 1 ? 'Ouvir avisos, 1 aviso novo' : 'Ouvir avisos, ' + n + ' avisos novos');
+    } else {
+      avisosBadge.hidden = true;
+      avisosBadge.textContent = '';
+      avisosBtn.classList.remove('has-new');
+      avisosBtn.setAttribute('aria-label', avisosOn ? 'Parar avisos' : 'Ouvir avisos');
+    }
+  }
+  async function playAvisos() {
+    unlockAudio();
+    if (avisosOn) {
+      avisosOn = false;
+      stopSpeaking();
+      return;
+    }
+    if (busy) cancelThinking();
+    else if (listening) stopListen(false);
+    else stopSpeaking();
+    avisosOn = true;
+    const my = ++turn;
+    if (avisosBtn) {
+      avisosBtn.classList.add('is-playing');
+      avisosBtn.setAttribute('aria-pressed', 'true');
+      avisosBtn.setAttribute('aria-label', 'Parar avisos');
+    }
+    if (avisosLabel) avisosLabel.textContent = 'Parar avisos';
+    const pending = activeAvisos();
+    const items = pending.length ? pending : [{ id: '', texto: AVISOS_EMPTY }];
+    try {
+      for (let i = 0; i < items.length; i++) {
+        if (!avisosOn || my !== turn) return;
+        const a = items[i];
+        showStatus(a.texto, 'reply');
+        setState('speak');
+        const ok = await speakReply(a.texto, my, null, { quiet: true });
+        if (!avisosOn || my !== turn) return;
+        if (a.id && ok) {
+          const heard = readHeard();
+          heard.add(String(a.id));
+          writeHeard(heard);
+          updateAvisosBadge();
+        }
+      }
+      if (avisosOn && my === turn) {
+        setLevel(0);
+        setState('idle');
+      }
+    } finally {
+      if (my === turn) haltAvisosUi();
+    }
+  }
+  if (avisosBtn) {
+    avisosBtn.addEventListener('click', function (e) {
+      e.preventDefault();
+      playAvisos();
+    });
+  }
+  updateAvisosBadge();
+  window.HermesAvisos = {
+    pending: function () { return activeAvisos(); },
+    heard: function () { return Array.from(readHeard()); },
+    playing: function () { return avisosOn; },
+    resetHeard: function () { writeHeard(new Set()); updateAvisosBadge(); },
+    refresh: function () { updateAvisosBadge(); }
+  };
 
   // Destrava o áudio já no primeiro toque no campo/botões (antes de qualquer espera de rede).
   let lastUnlock = 0;
