@@ -5,7 +5,7 @@ import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   MeshBasicMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
   ExtrudeGeometry, Shape, CanvasTexture, SRGBColorSpace, HemisphereLight, DirectionalLight,
-  PMREMGenerator, ACESFilmicToneMapping, Vector3, Quaternion, Box3, MathUtils, AdditiveBlending, Path
+  PMREMGenerator, ACESFilmicToneMapping, Vector3, Quaternion, Euler, Matrix4, Box3, MathUtils, AdditiveBlending, Path
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -56,7 +56,8 @@ function createFace() {
   function draw(f) {
     // Só redesenha quando algo visível mudou (economiza no celular).
     const key = [f.mode, f.lx.toFixed(2), f.ly.toFixed(2), f.blink.toFixed(2), f.mouth.toFixed(2),
-      f.happy.toFixed(2), f.brow.toFixed(2), f.open.toFixed(2), f.mode === 'think' ? Math.floor(f.t * 6) : 0].join('|');
+      f.happy.toFixed(2), f.brow.toFixed(2), f.open.toFixed(2), (f.read || 0).toFixed(2),
+      f.mode === 'think' ? Math.floor(f.t * 6) : 0].join('|');
     if (key === last) return;
     last = key;
     g.clearRect(0, 0, W, H);
@@ -66,7 +67,8 @@ function createFace() {
     g.lineCap = 'round'; g.lineJoin = 'round';
 
     const cx = W / 2, eyeY = H * 0.47, gap = W * 0.205;
-    const ex = f.lx * 14, ey = f.ly * 7;           // o rosto inteiro acompanha o olhar um pouco
+    const readingFace = (f.read || 0) > 0.35;
+    const ex = f.lx * 14, ey = f.ly * 7 + (readingFace ? 14 : 0);          // lendo: o rosto desce bem em direção ao papel
     // sobrancelhas
     g.lineWidth = 13;
     [-1, 1].forEach((side) => {
@@ -80,9 +82,25 @@ function createFace() {
     const ew = W * 0.255, eh0 = H * 0.15 * f.open;
     [-1, 1].forEach((side) => {
       const x = cx + side * gap + ex, y = eyeY + ey;
-      if (f.happy > 0.5 && f.blink < 0.5) {      // olhos "sorrindo" (^ ^)
+      if (f.happy > 0.5 && f.blink < 0.5 && !readingFace) {
         g.lineWidth = 14;
         g.beginPath(); g.ellipse(x, y + 16, ew * 0.38, 26, 0, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+        return;
+      }
+      if (readingFace) {
+        // fenda baixa com pálpebra pesada em cima; pupila no bordo inferior, quase sem varredura
+        const slitH = Math.max(11, eh0 * 0.38 * (1 - f.blink * 0.9));
+        const eyeBottom = y + eh0 * 0.78;
+        const slitY = eyeBottom - slitH / 2;
+        pill(x, slitY, ew * 0.98, slitH); g.fill();
+        if (slitH > 7 && f.blink < 0.85) {
+          g.save(); g.shadowBlur = 0; g.fillStyle = '#04141a';
+          const pr = Math.min(slitH * 0.62, 15);
+          const px = x + (f.lx || 0) * ew * 0.06;
+          const py = slitY + slitH * 0.48; // pupila colada no bordo de baixo
+          g.beginPath(); g.arc(px, py, pr, 0, Math.PI * 2); g.fill();
+          g.restore();
+        }
         return;
       }
       const eh = Math.max(7, eh0 * (1 - f.blink * 0.88));
@@ -114,6 +132,9 @@ function createFace() {
       g.beginPath(); g.ellipse(mx, my + 34, 52, 26, 0, Math.PI * 1.15, Math.PI * 1.85); g.stroke();
     } else if (f.mode === 'think') {
       g.beginPath(); g.moveTo(mx - 34, my + 8); g.quadraticCurveTo(mx, my + 2, mx + 30, my - 4); g.stroke();
+    } else if ((f.read || 0) > 0.35) {
+      /* boca neutra, quase reta — lendo com atenção, sem sorriso presunçoso */
+      g.beginPath(); g.moveTo(mx - 40, my + 8); g.lineTo(mx + 40, my + 8); g.stroke();
     } else {
       const sw = 64 + f.happy * 22, sd = 22 + f.happy * 16;
       g.beginPath(); g.moveTo(mx - sw, my - 6); g.quadraticCurveTo(mx, my + sd * 1.7, mx + sw, my - 6); g.stroke();
@@ -144,6 +165,68 @@ function rrShape(w, h, r, hole) {
   const s = roundedRect(w, h, r);
   if (hole) s.holes.push(new Path(roundedRect(hole[0], hole[1], hole[2]).getPoints(12)));
   return s;
+}
+
+function buildPaper() {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 320;
+  const tex = new CanvasTexture(cv);
+  tex.colorSpace = SRGBColorSpace;
+  tex.anisotropy = 2;
+  function draw(n) {
+    const g = cv.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 320);
+    grd.addColorStop(0, '#ffe66f'); grd.addColorStop(1, '#f4cc3f');
+    g.fillStyle = grd; g.fillRect(0, 0, 256, 320);
+    g.fillStyle = 'rgba(255,248,210,.95)';
+    g.fillRect(88, 2, 80, 26);
+    g.strokeStyle = '#5a4314'; g.lineWidth = 7; g.lineCap = 'round'; g.lineJoin = 'round';
+    const lines = [
+      [28, 86,  70, 78, 140, 90,  228, 84],
+      [28, 130, 80, 138, 150, 124, 228, 132],
+      [28, 174, 60, 166, 148, 180, 228, 170],
+      [28, 218, 90, 224, 160, 214, 200, 220],
+      [28, 262, 70, 256, 120, 266, 150, 260]
+    ];
+    lines.forEach((p) => {
+      g.beginPath(); g.moveTo(p[0], p[1]);
+      g.bezierCurveTo(p[2], p[3], p[4], p[5], p[6], p[7]); g.stroke();
+    });
+    if (n > 0) {
+      g.fillStyle = '#5a4314';
+      g.font = 'bold 36px ui-sans-serif,system-ui,sans-serif';
+      g.textAlign = 'right'; g.textBaseline = 'top';
+      g.fillText(n > 9 ? '9+' : String(n), 236, 36);
+    }
+    tex.needsUpdate = true;
+  }
+  draw(0);
+  // folha levemente curvada (os lados recuam um pouco), para não parecer uma placa rígida
+  const group = new Group();
+  const W = 0.58, H = 0.48, thick = 0.012, segs = 5, bend = 0.14;
+  const stripW = W / segs;
+  const mat = new MeshStandardMaterial({ color: 0xe8c44a, roughness: 0.78, metalness: 0 });
+  const frontMat = new MeshBasicMaterial({ map: tex, toneMapped: false });
+  const rad = bend < 1e-4 ? 1e6 : (W * 0.5) / Math.sin(bend);
+  for (let i = 0; i < segs; i++) {
+    const u0 = i / segs, u1 = (i + 1) / segs;
+    const mid = (u0 + u1) * 0.5 - 0.5;
+    const ang = mid * 2 * bend;
+    const g = new Group();
+    g.position.set(Math.sin(ang) * rad, 0, (Math.cos(ang) - 1) * rad);
+    g.rotation.y = ang;
+    const sheet = new Mesh(new RoundedBoxGeometry(stripW + 0.006, H, thick, 1, 0.008), mat);
+    const geo = new PlaneGeometry(stripW + 0.003, H * 0.96);
+    const uv = geo.attributes.uv;
+    for (let v = 0; v < uv.count; v++) uv.setX(v, u0 + uv.getX(v) * (u1 - u0));
+    const front = new Mesh(geo, frontMat);
+    front.position.z = thick * 0.5 + 0.0016;
+    g.add(sheet); g.add(front);
+    group.add(g);
+  }
+  group.visible = false;
+  group.scale.setScalar(0.001);
+  return { group, tex, draw, count: 0, width: W, height: H };
 }
 
 function buildRobot(face) {
@@ -248,9 +331,9 @@ function buildRobot(face) {
       g2.add(M(new CapsuleGeometry(0.0125, 0.026, 4, 8), black, 0, -0.02, 0));
       fingers.push([g1, g2]);
     }
-    const th = new Group(); th.position.set(-s * 0.06, -0.035, 0.03); th.rotation.z = s * 0.7; th.rotation.x = -0.5; hand.add(th);
-    th.add(M(new CapsuleGeometry(0.0155, 0.035, 4, 8), black, 0, -0.03, 0));
-    return { shoulder, elbow, hand, fingers, s };
+    const thumb = new Group(); thumb.position.set(-s * 0.06, -0.035, 0.03); thumb.rotation.z = s * 0.7; thumb.rotation.x = -0.5; hand.add(thumb);
+    thumb.add(M(new CapsuleGeometry(0.0155, 0.035, 4, 8), black, 0, -0.03, 0));
+    return { shoulder, elbow, hand, fingers, thumb, s };
   }
   const armR = arm(-1);   // braço direito do robô (mão na cintura)
   const armL = arm(1);    // braço esquerdo (acena)
@@ -272,7 +355,12 @@ function buildRobot(face) {
     ring.rotation.y = Math.PI / 2; ring.rotation.z = Math.PI * 0.72; head.add(ring); rings.push(ring);
   });
 
-  return { root, body, hip, spine, up, torso, head, armR, armL, rings, feet, legs, shadow, shTex };
+  const paper = buildPaper();
+  paper.group.position.set(0, 0.28, 0.62);
+  paper.group.rotation.set(-0.78, 0, -0.06);
+  torso.add(paper.group);
+
+  return { root, body, hip, spine, up, torso, head, armR, armL, rings, feet, legs, shadow, shTex, paper };
 }
 
 /* ── Avatar ────────────────────────────────────────────────────────────── */
@@ -415,8 +503,11 @@ function lerpN(a, b, t) { return a + (b - a) * t; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 /* IK de perna em 2 ossos: leva o tornozelo até T (coordenadas do corpo, relativas ao quadril); joelho dobra para a frente. */
-const _dir = new Vector3(), _ax = new Vector3(), _th = new Vector3(), _sh = new Vector3(), _T = new Vector3();
-const _qh = new Quaternion(), _qs = new Quaternion(), _qd = new Quaternion(), _qt = new Quaternion();
+const _dir = new Vector3(), _ax = new Vector3(), _th = new Vector3(), _sh = new Vector3(), _T = new Vector3(), _hp = new Vector3();
+const _pL = new Vector3(), _pR = new Vector3(), _pE = new Vector3(), _pM = new Vector3();
+const _xA = new Vector3(), _yA = new Vector3(), _zA = new Vector3(), _upA = new Vector3(), _fwdA = new Vector3();
+const _m4 = new Matrix4();
+const _qh = new Quaternion(), _qs = new Quaternion(), _qd = new Quaternion(), _qt = new Quaternion(), _qP = new Quaternion();
 const V_DOWN = new Vector3(0, -1, 0), V_FWD = new Vector3(0, 0, 1), V_X = new Vector3(1, 0, 0), V_Y = new Vector3(0, 1, 0);
 function solveLeg(Lg, T, yaw, heel, tap) {
   let D = T.length();
@@ -479,12 +570,15 @@ function create(container, opts) {
   let nextBlink = 0.9, blinkT = -1, lookT = 0, lookX = 0, lookY = 0;
   let reading = 0; // 0 parado, 1 segura o papel, 2 lendo ativo (voz ou aba)
   const scan = { line: 0, t: 0, hold: 0, lx: 0 };
+  let holdTune = null, paperCount = 0, paperAim = null;
+  let pickU = 0, pickDir = 0, headU = 0, leanU = 0; // 0 ocioso, 1 lendo; head/tronco atrasam um tempo
+  const PICK_UP = 1.55, PICK_DOWN = 1.4;
   const dance = { on: false, kind: '', t: 0, p: 0, dur: 0, dir: 0, hold: false, psi: 0, F: null };
   let lastKind = '';
   let nextSpin = rnd(8, 12);          // primeiro giro cedo; os seguintes a cada 20–40 s
   const gest = { n: '', t: 0, d: 0 };
   let nextGest = rnd(4, 8);
-  let raf = 0, running = false, lastT = 0, t = 0, disposed = false, visible = true;
+  let raf = 0, running = false, lastT = 0, t = 0, disposed = false, visible = true, frozen = false;
 
   function fit() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
@@ -509,7 +603,7 @@ function create(container, opts) {
     raf = 0;
     if (disposed) return;
     const dt = Math.min(0.05, lastT ? (now - lastT) / 1000 : 0.016);
-    lastT = now; t += dt;
+    lastT = now;
     step(dt);
     renderer.render(scene, camera);
     if (running) raf = requestAnimationFrame(frame);
@@ -520,7 +614,7 @@ function create(container, opts) {
   // `force` (botão da prévia) dança mesmo no meio de um aceno ou gesto.
   function startSpin(force, kind) {
     if (dance.on) return;
-    if (!force && (calm || state !== 'idle' || waveT >= 0 || reading)) return;
+    if (!force && (calm || state !== 'idle' || waveT >= 0 || reading || pickU > 0.05)) return;
     gest.n = ''; gest.t = 0;
     let k = kind && DANCES[kind] ? kind : '';
     if (!k) { do { k = DANCE_KEYS[Math.floor(Math.random() * DANCE_KEYS.length)]; } while (k === lastKind && DANCE_KEYS.length > 1); }
@@ -532,6 +626,7 @@ function create(container, opts) {
   function startGesture(n) { gest.n = n; gest.t = 0; gest.d = GESTS[n]; }
 
   function step(dt) {
+    t += dt;
     const m = reduce ? 0.25 : 1;
     lvl = damp(lvl, state === 'speak' ? level : 0, level > lvl ? 30 : 14, dt);
     nextBlink -= dt;
@@ -566,7 +661,7 @@ function create(container, opts) {
         if (nextSpin <= 0 && waveT < 0) startSpin(false);
       }
     } else {
-      if ((state !== 'idle' || reading) && !dance.hold && !dance.dir) dance.dir = dance.t / dance.dur < 0.2 ? -2.4 : 2.4;
+      if ((state !== 'idle' || reading || pickU > 0.05) && !dance.hold && !dance.dir) dance.dir = dance.t / dance.dur < 0.2 ? -2.4 : 2.4;
       dance.t += dt * (dance.dir || 1);
       if (dance.t >= dance.dur || dance.t <= 0) { dance.on = false; dance.dir = 0; dance.hold = false; dance.psi = 0; dance.F = null; }
       else { dance.p = dance.t / dance.dur; dance.F = danceFrame(dance.kind, dance.p, reduce ? 0.65 : 1); dance.psi = dance.F.psi; }
@@ -578,7 +673,7 @@ function create(container, opts) {
     // gestos sutis no ocioso
     let tapA = 0, shrug = 0, armG = 0;
     if (gest.n === '') {
-      if (state === 'idle' && !reading && !spinning && waveT < 0 && !calm && !reduce) {
+      if (state === 'idle' && !reading && pickU < 0.05 && !spinning && waveT < 0 && !calm && !reduce) {
         nextGest -= dt;
         if (nextGest <= 0) { const names = Object.keys(GESTS); startGesture(names[Math.floor(Math.random() * names.length)]); nextGest = rnd(6, 12); }
       }
@@ -594,37 +689,52 @@ function create(container, opts) {
       else if (gest.n === 'arm') { armG = e; brow += 0.3 * e; hz += 0.05 * e; }
     }
 
-    // leitura humana: cabeça baixa no papel, olhos varrem da esquerda pra direita, pisca e passa a linha
-    s.read = damp(s.read, reading ? 1 : 0, 8, dt);
-    if (s.read > 0.2) {
-      if (reduce) {
-        tx = 0; ty = 0.55; hx = 0.4; hy = 0; hz = -0.03; brow = Math.max(brow, 0.3);
-      } else {
+    // pega / guarda o papel (1.4–1.55 s, ease-in-out; cabeça atrasada em relação às mãos)
+    if (pickDir === 1) {
+      pickU = Math.min(1, pickU + dt / (reduce ? 0.45 : PICK_UP));
+      if (pickU >= 1) { pickU = 1; pickDir = 0; }
+    } else if (pickDir === -1) {
+      pickU = Math.max(0, pickU - dt / (reduce ? 0.4 : PICK_DOWN));
+      if (pickU <= 0) { pickU = 0; pickDir = 0; }
+    } else if (reading && pickU < 1) pickDir = 1;
+    else if (!reading && pickU > 0) pickDir = -1;
+    const u = pickU; // o ease fica nos trechos (sst); o relógio linear deixa a pegada aparecer cedo
+    headU = damp(headU, u, 4.0, dt);           // a cabeça segue as mãos um tempo depois
+    leanU = damp(leanU, u, 5.2, dt);
+    s.read = u;
+    const canScan = u > 0.92 && headU > 0.8 && pickDir === 0 && !!reading;
+    if (u > 0.12) {
+      happy = 0;
+      open = lerp(1, 0.72, headU);
+      brow = lerp(0, -0.18, headU);
+      // ~25° locais: olha o papel, mas o rosto ainda aparece no três quartos
+      hx = (0.436 + (reading === 2 ? 0.03 : 0)) * headU + Math.sin(t * 1.15) * 0.012 * headU;
+      hy = 0.08 * headU;             // leve virada
+      hz = 0.12 * headU;             // cabeça um pouco de lado (assimetria)
+      if (u < 0.45) { tx = 0.08 * sst(0.12, 0.28, u); ty = 0.70; }
+      else { tx = 0; ty = 0.94; }
+      if (canScan && !reduce) {
         if (scan.hold > 0) {
           scan.hold -= dt;
           tx = scan.lx;
-          ty = 0.42 + scan.line * 0.14;
+          ty = 0.90 + scan.line * 0.04;
         } else {
           scan.t += dt;
-          const dur = (reading === 2 ? 1.35 : 1.9) + scan.line * 0.08;
+          const dur = (reading === 2 ? 2.0 : 2.6) + scan.line * 0.12;
           const p = Math.min(1, scan.t / dur);
-          const e = p < 0.06 ? 0 : p > 0.94 ? 1 : (p - 0.06) / 0.88;
+          const e = p < 0.08 ? 0 : p > 0.92 ? 1 : (p - 0.08) / 0.84;
           const ease = e * e * (3 - 2 * e);
-          scan.lx = -0.78 + 1.56 * ease;
+          const amp = reading === 2 ? 0.14 : 0.10;
+          scan.lx = -amp * 0.5 + amp * ease;
           tx = scan.lx;
-          ty = 0.42 + scan.line * 0.14;
+          ty = 0.90 + scan.line * 0.04;
           if (p >= 1) {
             scan.t = 0;
-            if (blinkT < 0 && Math.random() < 0.78) { blinkT = 0; nextBlink = 1.8 + Math.random() * 2.4; }
+            if (blinkT < 0 && Math.random() < 0.8) { blinkT = 0; nextBlink = 1.8 + Math.random() * 2.4; }
             scan.line = (scan.line + 1) % 3;
-            scan.hold = 0.16 + Math.random() * 0.22;
+            scan.hold = 0.2 + Math.random() * 0.22;
           }
         }
-        hx = 0.42 + (reading === 2 ? 0.05 : 0) + Math.sin(t * 1.3) * 0.012;
-        hy = tx * 0.1;
-        hz = -0.04 + tx * 0.04;
-        brow = Math.max(brow, 0.35);
-        happy = Math.max(happy, 0.12);
       }
     }
 
@@ -639,12 +749,18 @@ function create(container, opts) {
     const bx = F ? F.bx : 0, bz = F ? F.bz : 0, by = (F ? F.by : 0) - 0.01, psi = F ? F.psi : 0;
     R.body.position.set(bx, by, bz);
     R.body.rotation.y = psi;
-    R.hip.rotation.set(F ? F.hx : 0, F ? F.hy : 0, (F ? F.hz : 0) + Math.sin(t * 0.8) * 0.012 * m + shift * 0.8);
-    R.spine.rotation.set((F ? F.sx : 0) + 0.16 * s.read, F ? F.sy : 0, F ? F.sz : 0);
+    R.hip.rotation.set((F ? F.hx : 0) + 0.04 * leanU, F ? F.hy : 0, (F ? F.hz : 0) + Math.sin(t * 0.8) * 0.012 * m + shift * 0.8);
+    R.spine.rotation.set((F ? F.sx : 0) + 0.155 * leanU, F ? F.sy : 0, (F ? F.sz : 0) + 0.02 * leanU); // ~9° à frente
     R.up.position.y = -0.9 + br * 0.012;
     R.torso.scale.set(1 + br * 0.006, 1 + br * 0.01, 1 + br * 0.006);
-    R.root.rotation.y = yaw + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
-    R.head.rotation.set(s.headX + Math.sin(t * 1.6 + 0.6) * 0.01 * m + (F ? F.hdx : 0), s.headY + (F ? F.hdy : 0), s.headZ + (F ? F.hdz : 0));
+    const yawIdle = yaw + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
+    R.root.rotation.y = lerp(yawIdle, 0.40, leanU); // ~23°, três quartos — borda da folha visível
+    // a cabeça acompanha um pouco a varredura dos olhos + a respiração
+    R.head.rotation.set(
+      s.headX + Math.sin(t * 1.6 + 0.6) * 0.01 * m + s.ly * 0.03 * headU + (F ? F.hdx : 0),
+      s.headY + s.lx * 0.10 * headU + (F ? F.hdy : 0),
+      s.headZ + (F ? F.hdz : 0)
+    );
     // pernas: IK até os pés (no chão), compensando a posição/giro do corpo
     const cs = Math.cos(psi), sn = Math.sin(psi);
     R.legs.forEach((Lg, i) => {
@@ -660,8 +776,11 @@ function create(container, opts) {
     R.armL.shoulder.position.y = 0.17 + s.lift * 0.035;
     const talk = state === 'speak' ? lvl : 0;
     const wv = Math.sin(waveT * 9) * wave;
-    const bob = s.read * (reading === 2 ? Math.sin(t * 2.15) * 0.03 : Math.sin(t * 1.45) * 0.012);
-    const hold = { sx: -1.2 + bob, out: 0.42, ex: -0.15, bend: 1.48, curl: 0.32, sy: 0.55, ey: -0.15 };
+    const bob = u * (reading === 2 ? Math.sin(t * 2.15) * 0.028 : Math.sin(t * 1.35) * 0.016);
+    const sway = u * Math.sin(t * 0.85) * 0.018;
+    // pose relaxada, cotovelos perto das costelas, papel na altura do peito/barriga
+    const hold = Object.assign({ sx: -1.58 + bob * 0.5, out: 0.17, ex: 0.10, bend: 0.82, curl: 0.75, sy: 0.06, ey: -0.14, hx: 0.70, hy: 0.40, hz: 0.80, py: 0.02, pz: 0.62, prx: -0.28, prz: -0.04, gripMode: 0, paperYaw: 0.22, paperTilt: 0.96, paperTip: 0.26 }, holdTune || {});
+    const grabR = { sx: -0.28, out: 0.84, ex: -0.12, bend: 1.62, curl: 0.55 };
     let restR = { sx: 0.12, out: 0.62 - br * 0.01, ex: -0.25, bend: 1.75, curl: 1.0 };
     let restL = {
       sx: lerp(-0.12 - talk * 0.25 - armG * 0.2, 0.3, wave),
@@ -670,14 +789,21 @@ function create(container, opts) {
       bend: lerp(0.08 - talk * 0.1, -(0.7 + wv * 0.4), wave),
       curl: lerp(0.95 - talk * 0.5 - armG * 0.6, 0.12, wave)
     };
-    if (s.read > 0.01) {
-      const mix = (a, b) => ({
-        sx: lerp(a.sx, b.sx, s.read), out: lerp(a.out, b.out, s.read),
-        ex: lerp(a.ex, b.ex, s.read), bend: lerp(a.bend, b.bend, s.read), curl: lerp(a.curl, b.curl, s.read)
-      });
-      restR = mix(restR, hold);
-      restL = mix(restL, hold);
-    }
+    const mix = (a, b, w) => ({
+      sx: lerp(a.sx, b.sx, w), out: lerp(a.out, b.out, w),
+      ex: lerp(a.ex, b.ex, w), bend: lerp(a.bend, b.bend, w), curl: lerp(a.curl, b.curl, w)
+    });
+    const wLift = sst(0.22, 0.70, u);
+    const wLiftEase = wLift + Math.sin(wLift * Math.PI) * 0.08 * (wLift > 0 && wLift < 1 ? 1 : 0); // leve overshoot
+    // assimetria: a esquerda um pouco mais alta, a direita um pouco mais à frente
+    const holdR = Object.assign({}, hold, { sx: hold.sx - 0.06 + sway, bend: hold.bend + 0.04, out: hold.out + 0.02 });
+    const holdL = Object.assign({}, hold, { sx: hold.sx - 0.02 - sway * 0.4, bend: hold.bend - 0.06, out: hold.out + 0.04 });
+    const poseR = (u < 0.24)
+      ? mix(restR, grabR, sst(0.0, 0.24, u))
+      : mix(grabR, holdR, Math.min(1, wLiftEase));
+    const poseL = mix(restL, holdL, sst(0.50, 0.86, u));
+    restR = poseR;
+    restL = poseL;
     const poseArm = (arm, rest, A) => {
       const w = A ? A.w : 0, sg = arm.s;
       arm.shoulder.rotation.set(lerp(rest.sx, A ? A.sx : 0, w), 0, sg * lerp(rest.out, A ? A.out : 0, w));
@@ -687,31 +813,190 @@ function create(container, opts) {
     };
     poseArm(R.armR, restR, F && F.aR);
     poseArm(R.armL, restL, F && F.aL);
-    if (s.read > 0.01) {
-      const sy = (hold.sy || 0) * s.read, ey = (hold.ey || 0) * s.read;
+    const wHoldR = sst(0.22, 0.70, u);
+    const wHoldL = sst(0.50, 0.86, u);
+    if (u > 0.01) {
+      const sy = (hold.sy || 0) * wHoldR, ey = (hold.ey || 0) * wHoldR;
       R.armR.shoulder.rotation.y = sy;
-      R.armL.shoulder.rotation.y = -sy;
+      R.armL.shoulder.rotation.y = -((hold.sy || 0) * wHoldL);
       R.armR.elbow.rotation.y = ey;
-      R.armL.elbow.rotation.y = -ey;
+      R.armL.elbow.rotation.y = -((hold.ey || 0) * wHoldL);
     }
+    R.armR.shoulder.position.y = 0.17 + s.lift * 0.035 - 0.055 * wHoldR;
+    R.armL.shoulder.position.y = 0.17 + s.lift * 0.035 - 0.025 * wHoldL; // ombro esquerdo um pouco mais alto, ambos mais baixos para compensar o alcance
     const rw = F && F.aR ? F.aR.w : 0;
+    const hrx = hold.hx || 0, hry = hold.hy || 0, hrz = hold.hz || 0;
     R.armR.hand.rotation.set(
-      lerp(0, -0.28, s.read),
-      lerp(0, 0.22, s.read),
-      lerp(0.3 * (1 - rw), 0.12, s.read)
+      lerp(0, hrx, wHoldR),
+      lerp(0, hry, wHoldR),
+      lerp(0.3 * (1 - rw), hrz, wHoldR)
     );
     R.armL.hand.rotation.set(
-      lerp(0, -0.28, s.read),
-      lerp(lerp(0, 0.4, wave), -0.22, s.read),
-      lerp(wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25, -0.12, s.read)
+      lerp(0, hrx, wHoldL),
+      lerp(lerp(0, 0.4, wave), -hry, wHoldL),
+      lerp(wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25, -hrz, wHoldL)
     );
+    const poseThumb = (arm, w) => {
+      const sg = arm.s;
+      arm.thumb.rotation.x = lerp(-0.5, -0.2, w);
+      arm.thumb.rotation.y = lerp(0, sg * 0.35, w);
+      arm.thumb.rotation.z = lerp(sg * 0.7, sg * 0.45, w);
+    };
+    poseThumb(R.armR, wHoldR);
+    poseThumb(R.armL, wHoldL);
+
+    // papel 3D: nasce no bolso, sobe com a mão direita; no hold, posição e orientação
+    // vêm do par de mãos + da inclinação do tronco (não é uma placa independente).
+    if (R.paper) {
+      const P = R.paper.group;
+      const paperVis = sst(0.14, 0.28, u);
+      const paperToHold = sst(0.55, 0.88, u);
+      P.visible = paperVis > 0.02;
+      P.scale.setScalar(Math.max(0.001, paperVis));
+      R.root.updateMatrixWorld(true);
+      // pontos de pegada (um pouco para a palma, não no pulso)
+      _pR.set(0, -0.07, 0.01); R.armR.hand.localToWorld(_pR);
+      _pL.set(0, -0.07, 0.01); R.armL.hand.localToWorld(_pL);
+      _pM.copy(_pR).add(_pL).multiplyScalar(0.5);
+      // eixos: a frente da folha (+Z) aponta para os olhos; o topo fica o mais perto da cabeça possível
+      R.torso.getWorldDirection(_fwdA);
+      _upA.set(0, 1, 0);
+      _pE.set(0, 0, 0.4655); R.head.localToWorld(_pE);
+      _xA.copy(_pL).sub(_pR);
+      if (_xA.lengthSq() < 1e-8) _xA.set(1, 0, 0); else _xA.normalize();
+      // normal = direção papel → olhos, projetada no plano perpendicular às mãos
+      _zA.copy(_pE).sub(_pM);
+      if (_zA.lengthSq() < 1e-8) _zA.copy(_upA); else _zA.normalize();
+      _zA.addScaledVector(_xA, -_zA.dot(_xA));
+      if (_zA.lengthSq() < 1e-8) _zA.copy(_upA); else _zA.normalize();
+      // com a normal já apontando aos olhos, as duas bordas ficam quase à mesma
+      // distância da cabeça — "mais perto dos olhos" é degenerado e vira o papel ao acaso.
+      // topo = borda do lado do tronco (menor projeção em +frente), desempate pela mais alta.
+      _yA.copy(_zA).cross(_xA);
+      if (_yA.lengthSq() < 1e-8) _yA.copy(_upA); else _yA.normalize();
+      const halfH = (R.paper.height || 0.48) * 0.5;
+      _dir.copy(_pM).addScaledVector(_yA, halfH);
+      _th.copy(_pM).addScaledVector(_yA, -halfH);
+      const fwdA0 = _fwdA.dot(_dir), fwdB0 = _fwdA.dot(_th);
+      const bodySideA = fwdA0 < fwdB0 || (Math.abs(fwdA0 - fwdB0) < 1e-6 && _dir.y >= _th.y);
+      if (!bodySideA) _yA.multiplyScalar(-1);
+      _xA.copy(_yA).cross(_zA).normalize();
+      _yA.copy(_zA).cross(_xA).normalize();
+      // levanta o topo (perto do rosto) e abaixa a borda de baixo (mais à frente)
+      const tip = hold.paperTip != null ? hold.paperTip : 0.26;
+      _yA.applyAxisAngle(_xA, tip);
+      _zA.applyAxisAngle(_xA, tip);
+      _yA.normalize(); _zA.normalize();
+      _m4.makeBasis(_xA, _yA, _zA);
+      _qP.setFromRotationMatrix(_m4);
+      // distancia de leitura: mantém a folha à frente do peito (~1.5x)
+      _pM.addScaledVector(_fwdA, 0.06);
+      const nrm = _zA.clone(), toE = _pE.clone().sub(_pM).normalize();
+      const ang = Math.acos(Math.max(-1, Math.min(1, nrm.dot(toE)))) * 180 / Math.PI;
+      const topPt = _pM.clone().addScaledVector(_yA, halfH);
+      const botPt = _pM.clone().addScaledVector(_yA, -halfH);
+      paperAim = {
+        angleDeg: +ang.toFixed(1),
+        normal: { x: +_zA.x.toFixed(3), y: +_zA.y.toFixed(3), z: +_zA.z.toFixed(3) },
+        toEyes: { x: +toE.x.toFixed(3), y: +toE.y.toFixed(3), z: +toE.z.toFixed(3) },
+        topCloserToEyes: topPt.distanceTo(_pE) < botPt.distanceTo(_pE),
+        topHigher: topPt.y > botPt.y,
+        bottomFartherOut: botPt.dot(_fwdA) > topPt.dot(_fwdA)
+      };
+      // bottomFartherOut: distância no eixo para frente do torso
+      const topFwd = _fwdA.dot(topPt), botFwd = _fwdA.dot(botPt);
+      paperAim.bottomFartherOut = botFwd > topFwd;
+      paperAim.topFwd = +topFwd.toFixed(3);
+      paperAim.botFwd = +botFwd.toFixed(3);
+      const midLocal = R.torso.worldToLocal(_pM.clone());
+      R.torso.getWorldQuaternion(_qs);
+      const holdQ = _qt.copy(_qs).invert().multiply(_qP);
+      // carregando: segue a mão direita desde o bolso
+      R.armR.hand.getWorldPosition(_hp);
+      const hl = R.torso.worldToLocal(_hp.clone());
+      const pocketX = -0.32, pocketY = -0.34, pocketZ = 0.22;
+      const toHand = sst(0.16, 0.36, u);
+      const carryX = lerp(pocketX, hl.x + 0.04, toHand);
+      const carryY = lerp(pocketY, hl.y + 0.05, toHand);
+      const carryZ = lerp(pocketZ, hl.z + 0.08, toHand);
+      const overY = Math.sin(paperToHold * Math.PI) * 0.03;
+      P.position.set(
+        lerp(carryX, midLocal.x, paperToHold),
+        lerp(carryY, midLocal.y, paperToHold) + overY,
+        lerp(carryZ, midLocal.z, paperToHold)
+      );
+      P.rotation.set(-0.12, 0.18, -0.28);
+      if (paperToHold > 0.001) {
+        _qh.copy(P.quaternion);
+        P.quaternion.slerpQuaternions(_qh, holdQ, paperToHold);
+      }
+      // mãos: polegar na frente da folha, dedos atrás, pegando a borda
+      if (paperToHold > 0.2) {
+        // reler eixos da folha (o slerp não deve tê-los destruído em _qP)
+        _xA.set(1, 0, 0).applyQuaternion(_qP);
+        _yA.set(0, 1, 0).applyQuaternion(_qP);
+        _zA.set(0, 0, 1).applyQuaternion(_qP);
+        const alignGrip = (arm, w, sign) => {
+          if (w < 0.01) return;
+          const mode = hold.gripMode == null ? 4 : hold.gripMode;
+          const xH = _fwdA, yH = _upA, zH = _dir;
+          if (mode === 0) return; // fica no euler da pose
+          if (mode === 1) {
+            if (sign < 0) {
+              xH.copy(_zA);
+              yH.copy(_yA).addScaledVector(_zA, 0.28).normalize();
+            } else {
+              xH.copy(_zA).multiplyScalar(-1);
+              yH.copy(_yA).addScaledVector(_zA, 0.28).normalize();
+            }
+            zH.copy(xH).cross(yH).normalize();
+            yH.copy(zH).cross(xH).normalize();
+          } else if (mode === 2) {
+            // invertido
+            if (sign < 0) {
+              xH.copy(_zA).multiplyScalar(-1);
+              yH.copy(_yA).addScaledVector(_zA, -0.2).normalize();
+            } else {
+              xH.copy(_zA);
+              yH.copy(_yA).addScaledVector(_zA, -0.2).normalize();
+            }
+            zH.copy(xH).cross(yH).normalize();
+            yH.copy(zH).cross(xH).normalize();
+          } else if (mode === 3) {
+            zH.copy(_zA);
+            yH.copy(_yA);
+            xH.copy(yH).cross(zH).normalize();
+            if (sign > 0) xH.multiplyScalar(-1);
+            yH.copy(zH).cross(xH).normalize();
+          } else {
+            // modo 4: pulsos acompanham o plano da folha — dedos na borda inclinada, polegar na frente
+            yH.copy(_yA).addScaledVector(_zA, 0.18).normalize();
+            zH.copy(_zA);
+            xH.copy(yH).cross(zH).normalize();
+            if (sign > 0) xH.multiplyScalar(-1);
+            zH.copy(xH).cross(yH).normalize();
+            yH.copy(zH).cross(xH).normalize();
+          }
+          _m4.makeBasis(xH, yH, zH);
+          _qd.setFromRotationMatrix(_m4);
+          arm.hand.parent.updateMatrixWorld(true);
+          arm.hand.parent.getWorldQuaternion(_qs);
+          _qh.copy(_qs).invert().multiply(_qd);
+          arm.hand.quaternion.slerp(_qh, Math.min(1, w));
+        };
+        alignGrip(R.armR, (paperToHold - 0.2) / 0.8 * wHoldR, -1);
+        alignGrip(R.armL, (paperToHold - 0.2) / 0.8 * wHoldL, +1);
+      }
+      if (paperCount !== R.paper.count) { R.paper.count = paperCount; R.paper.draw(paperCount); }
+    }
+
     // anéis das orelhas pulsam com a voz / ao ouvir
     const glow = state === 'speak' ? 0.6 + lvl * 0.4 : state === 'listen' ? 0.7 + Math.sin(t * 5) * 0.3 : state === 'think' ? 0.6 + Math.sin(t * 3) * 0.25 : 0.9;
     R.rings.forEach((r) => { r.material.opacity = glow; });
-    face.draw({ mode: state, lx: s.lx, ly: s.ly, blink: s.blink, mouth: state === 'speak' ? lvl : 0, happy: s.happy, brow: s.brow, open: s.open, t });
+    face.draw({ mode: state, lx: s.lx, ly: s.ly, blink: s.blink, mouth: state === 'speak' ? lvl : 0, happy: s.happy, brow: s.brow, open: s.open, read: s.read, t });
   }
 
-  function start() { if (!running && !disposed) { running = true; lastT = 0; raf = requestAnimationFrame(frame); } }
+  function start() { if (!running && !disposed && !frozen) { running = true; lastT = 0; raf = requestAnimationFrame(frame); } }
   function stop() { running = false; if (raf) cancelAnimationFrame(raf); raf = 0; }
   function onVis() { if (document.hidden) stop(); else if (visible) start(); }
   document.addEventListener('visibilitychange', onVis);
@@ -722,17 +1007,30 @@ function create(container, opts) {
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     setReading(v) {
-      if (v === 'ativo' || v === 2 || v === '2') reading = 2;
-      else if (v === '1' || v === 1 || v === true || v === 'lendo') reading = 1;
-      else reading = 0;
+      let next = 0;
+      if (v === 'ativo' || v === 2 || v === '2') next = 2;
+      else if (v === '1' || v === 1 || v === true || v === 'lendo') next = 1;
+      if (next && !reading) { if (pickU < 0.995) pickDir = 1; }
+      else if (!next && reading) { if (pickU > 0.005) pickDir = -1; }
+      reading = next;
     },
+    restartPickup() {
+      pickU = 0; headU = 0; leanU = 0; pickDir = 1;
+      if (!reading) reading = 1;
+      scan.t = 0; scan.line = 0; scan.hold = 0; scan.lx = 0;
+    },
+    restartPutaway() {
+      pickU = 1; headU = 1; leanU = 1; pickDir = -1; reading = 0;
+    },
+    setPaperCount(n) { paperCount = Math.max(0, Number(n) || 0); },
+    setHoldTune(o) { holdTune = o || null; },
     wave() { waveT = 0; },
     spin(kind) { startSpin(true, kind); },
     dance(kind) { startSpin(true, kind); },
     advance(dt) { step(dt); },
     gesture(n) { if (GESTS[n]) startGesture(n); },
     setSpinTimer(sec) { nextSpin = sec; },
-    get debug() { return { spinning: dance.on, spinAngle: dance.psi, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: dance.dur || 0, kind: dance.kind, p: dance.p, kinds: DANCE_KEYS.slice(), lastKind: lastKind }; },
+    get debug() { return { spinning: dance.on, spinAngle: dance.psi, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: dance.dur || 0, kind: dance.kind, p: dance.p, kinds: DANCE_KEYS.slice(), lastKind: lastKind, pickU, pickDir, headU, leanU, reading }; },
     // medições para os testes: pé abaixo do chão? mão dentro do corpo?
     probe() {
       R.root.updateMatrixWorld(true);
@@ -741,9 +1039,55 @@ function create(container, opts) {
       [R.armR, R.armL].forEach((a) => { a.hand.getWorldPosition(hp); const l = R.torso.worldToLocal(hp.clone()); const hd = R.head.worldToLocal(hp.clone()); res.push({ torso: Math.abs(l.x) < 0.33 && Math.abs(l.y) < 0.28 && l.z > -0.22 && l.z < 0.22, head: Math.abs(hd.x) < 0.6 && Math.abs(hd.y) < 0.44 && Math.abs(hd.z) < 0.42 }); });
       return { footMinY: Math.min(fy[0], fy[1]), feetY: fy, hands: res, psi: dance.psi, p: dance.p };
     },
+    getPose() {
+      R.root.updateMatrixWorld(true);
+      const rad = (e) => ({ x: +e.x.toFixed(4), y: +e.y.toFixed(4), z: +e.z.toFixed(4) });
+      const deg = (e) => ({ x: +(e.x * 180 / Math.PI).toFixed(2), y: +(e.y * 180 / Math.PI).toFixed(2), z: +(e.z * 180 / Math.PI).toFixed(2) });
+      const wp = (o) => { const v = new Vector3(); o.getWorldPosition(v); return { x: +v.x.toFixed(3), y: +v.y.toFixed(3), z: +v.z.toFixed(3) }; };
+      const lp = (o, parent) => { const v = new Vector3(); o.getWorldPosition(v); return (() => { const w = parent.worldToLocal(v); return { x: +w.x.toFixed(3), y: +w.y.toFixed(3), z: +w.z.toFixed(3) }; })(); };
+      const we = (o) => {
+        const q = new Quaternion(); o.getWorldQuaternion(q);
+        const e = new Euler().setFromQuaternion(q, 'XYZ');
+        return { rad: rad(e), deg: deg(e) };
+      };
+      const facePt = new Vector3(0, 0, 0.4655); R.head.localToWorld(facePt);
+      return {
+        clocks: { pickU: +pickU.toFixed(3), headU: +headU.toFixed(3), leanU: +leanU.toFixed(3), pickDir, reading, t: +t.toFixed(3) },
+        face: { lx: +s.lx.toFixed(3), ly: +s.ly.toFixed(3), open: +s.open.toFixed(3), happy: +s.happy.toFixed(3), read: +s.read.toFixed(3), headXrad: +s.headX.toFixed(4), headXdeg: +(s.headX * 180 / Math.PI).toFixed(2) },
+        local: {
+          root: { rad: rad(R.root.rotation), deg: deg(R.root.rotation) },
+          hip: { rad: rad(R.hip.rotation), deg: deg(R.hip.rotation) },
+          spine: { rad: rad(R.spine.rotation), deg: deg(R.spine.rotation) },
+          head: { rad: rad(R.head.rotation), deg: deg(R.head.rotation) },
+          // sem junta de pescoço: o "neck" é um cilindro no torso; pitch extra vai na cabeça + spine
+          armR: { shoulder: { rad: rad(R.armR.shoulder.rotation), deg: deg(R.armR.shoulder.rotation) }, elbow: { rad: rad(R.armR.elbow.rotation), deg: deg(R.armR.elbow.rotation) } },
+          armL: { shoulder: { rad: rad(R.armL.shoulder.rotation), deg: deg(R.armL.shoulder.rotation) }, elbow: { rad: rad(R.armL.elbow.rotation), deg: deg(R.armL.elbow.rotation) } },
+          paper: R.paper ? { pos: { x: +R.paper.group.position.x.toFixed(3), y: +R.paper.group.position.y.toFixed(3), z: +R.paper.group.position.z.toFixed(3) }, rot: { rad: rad(R.paper.group.rotation), deg: deg(R.paper.group.rotation) }, scale: +R.paper.group.scale.x.toFixed(3) } : null
+        },
+        world: {
+          head: we(R.head), spine: we(R.spine), hip: we(R.hip),
+          paper: R.paper ? wp(R.paper.group) : null,
+          face: { x: +facePt.x.toFixed(3), y: +facePt.y.toFixed(3), z: +facePt.z.toFixed(3) },
+          handR: wp(R.armR.hand), handL: wp(R.armL.hand),
+          handR_torso: lp(R.armR.hand, R.torso), handL_torso: lp(R.armL.hand, R.torso),
+          elbowR_torso: lp(R.armR.elbow, R.torso), elbowL_torso: lp(R.armL.elbow, R.torso)
+        },
+        paperAim: paperAim
+      };
+    },
+    settleRead() {
+      pickU = 1; headU = 1; leanU = 1; pickDir = 0;
+      if (!reading) reading = 1;
+      s.read = 1; s.happy = 0; s.open = 0.70; s.brow = -0.28;
+      s.lx = 0; s.ly = 0.96;
+      s.headX = 0.436; s.headY = 0.08; s.headZ = 0.12;
+      scan.t = 0; scan.line = 1; scan.hold = 99; scan.lx = 0;
+      step(1 / 30);
+    },
     setView(v) { view = v === 'bust' ? 'bust' : 'full'; fit(); },
     setYaw(v) { yaw = v; },
-    setVisible(v) { visible = !!v; if (visible && !document.hidden) start(); else stop(); },
+    setVisible(v) { visible = !!v; if (frozen) { stop(); return; } if (visible && !document.hidden) start(); else stop(); },
+    setFrozen(v) { frozen = !!v; if (frozen) stop(); else if (visible && !document.hidden) start(); },
     renderNow(advance) { if (advance) step(advance); renderer.render(scene, camera); },
     get level() { return lvl; },
     get running() { return running; },
@@ -757,7 +1101,7 @@ function create(container, opts) {
         if (o.geometry) o.geometry.dispose();
         [].concat(o.material || []).forEach((mm) => { if (!done.has(mm)) { done.add(mm); if (mm.map) mm.map.dispose(); mm.dispose(); } });
       });
-      face.tex.dispose(); env.dispose(); renderer.dispose();
+      face.tex.dispose(); if (R.paper && R.paper.tex) R.paper.tex.dispose(); env.dispose(); renderer.dispose();
       if (cv.parentNode) cv.parentNode.removeChild(cv);
     }
   };
@@ -803,6 +1147,7 @@ function attachToSite() {
     av.setState(visor.dataset.state || 'idle');
     av.setLevel(parseFloat(visor.style.getPropertyValue('--mouth')) || 0);
     av.setReading(visor.dataset.lendo || '');
+    av.setPaperCount(parseInt(visor.getAttribute('data-papel-n') || '0', 10) || 0);
     if (!now || now - checkT > 400) {        // visível? (no celular o menu fica fechado)
       checkT = now || 0;
       const v = onScreen();

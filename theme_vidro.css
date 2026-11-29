@@ -283,21 +283,11 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
   font:700 8px/1 ui-sans-serif,system-ui,sans-serif;
   color:#5a4314;text-shadow:0 0 2px #ffe56a;
 }
-.hermes-visor.has-3d .hermes-papel{
-  bottom:auto;top:41%;
-  width:clamp(46px,26%,60px);height:auto;aspect-ratio:60/76;
-  margin-left:calc(clamp(46px,26%,60px) / -2);
-  transform:rotate(-7deg);
-  transform-origin:50% 80%;
-  filter:drop-shadow(0 3px 5px rgba(0,0,0,.38));
-}
-.hermes-visor.has-3d .hermes-papel-n{font-size:9px;right:4px;top:8px}
-.hermes-visor.has-3d.is-lendo-ativo .hermes-papel{
-  animation:hermes-papel-ler 1.7s ease-in-out infinite;
-}
+/* No visor 3D o papel vive na cena (nas mãos). O adesivo 2D só vale no rosto antigo. */
+.hermes-visor.has-3d .hermes-papel{display:none!important}
 @keyframes hermes-papel-ler{
-  0%,100%{transform:rotate(-7deg)}
-  50%{transform:translateY(-6%) rotate(-4.5deg)}
+  0%,100%{transform:rotate(-8deg)}
+  50%{transform:translateY(-4px) rotate(-5deg)}
 }
 .hermes-visor.is-lendo:not(.has-3d) .hermes-screen{
   transform:rotateX(7deg) rotate(-2deg);transform-origin:50% 80%;
@@ -310,7 +300,7 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
   92%,100%{transform:translate(7px,4px)}
 }
 @media (prefers-reduced-motion:reduce){
-  .hermes-visor.has-3d.is-lendo-ativo .hermes-papel,
+  .hermes-visor.is-lendo:not(.has-3d) .hermes-papel,
   .hermes-visor.is-lendo:not(.has-3d) .hermes-pupil{animation:none}
 }
 .hermes-status{

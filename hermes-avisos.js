@@ -587,10 +587,12 @@
     }
     if (show) {
       visor.setAttribute('data-lendo', modo);
+      visor.setAttribute('data-papel-n', String(n));
       visor.classList.add('is-lendo');
       visor.classList.toggle('is-lendo-ativo', modo === 'ativo');
     } else {
       visor.removeAttribute('data-lendo');
+      visor.removeAttribute('data-papel-n');
       visor.classList.remove('is-lendo', 'is-lendo-ativo');
     }
   }
