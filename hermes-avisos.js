@@ -305,6 +305,7 @@
     renderPostit();
     updateBadge();
     syncBalloon();
+    syncPapel();
     changeCbs.forEach(function (cb) { try { cb(); } catch (e) { /* ignore */ } });
   }
 
@@ -369,6 +370,7 @@
         e.preventDefault();
         selectedId = t.getAttribute('data-id');
         renderPostit();
+        pulsarLeitura(4500);
         return;
       }
       if (t.id === 'hermesPostitResolvido' || (t.classList && t.classList.contains('hermes-postit-resolvido') && t.closest && t.closest('#hermesPostit'))) {
@@ -439,7 +441,7 @@
       fab.hidden = !visivel;
       fab.setAttribute('aria-label', n === 1 ? 'Abrir avisos, 1 aviso' : 'Abrir avisos, ' + n + ' avisos');
     }
-    if (!visivel) return;
+    if (!visivel) { syncPapel(); return; }
     var cur = atual();
     selectedId = cur ? cur.id : null;
     if (tabs) {
@@ -451,6 +453,7 @@
       }).join('');
     }
     if (texto && cur) texto.textContent = cur.texto;
+    syncPapel();
   }
 
   function escapeHtml(s) {
@@ -495,6 +498,7 @@
     if (!aviso) return;
     selectedId = aviso.id;
     renderPostit();
+    pulsarLeitura(4500);
   }
 
   function updateBadge() {
@@ -512,6 +516,82 @@
       badge.textContent = '';
       btn.classList.remove('has-new');
       if (btn.getAttribute('aria-pressed') !== 'true') btn.setAttribute('aria-label', 'Ouvir avisos');
+    }
+  }
+
+  var lendoForcado = '';
+  var lendoAtivoAte = 0;
+  var lendoTimer = 0;
+
+  function pulsarLeitura(ms) {
+    lendoAtivoAte = Date.now() + (ms || 4200);
+    if (lendoTimer) clearTimeout(lendoTimer);
+    lendoTimer = setTimeout(function () { lendoTimer = 0; syncPapel(); }, (ms || 4200) + 40);
+    syncPapel();
+  }
+
+  function setLendo(modo) {
+    if (modo === 'ativo' || modo === 2 || modo === '2') lendoForcado = 'ativo';
+    else lendoForcado = '';
+    syncPapel();
+  }
+
+  function modoLendo() {
+    if (!pending().length) return '';
+    if (lendoForcado === 'ativo') return 'ativo';
+    try {
+      if (window.HermesAvisos && typeof window.HermesAvisos.playing === 'function' && window.HermesAvisos.playing()) return 'ativo';
+    } catch (e) { /* ignore */ }
+    if (Date.now() < lendoAtivoAte) return 'ativo';
+    return '1';
+  }
+
+  function ensurePapel() {
+    var visor = $('hermesVisor');
+    if (!visor) return null;
+    var el = $('hermesPapel');
+    if (el) return el;
+    el = document.createElement('div');
+    el.id = 'hermesPapel';
+    el.className = 'hermes-papel';
+    el.setAttribute('aria-hidden', 'true');
+    el.hidden = true;
+    el.innerHTML =
+      '<svg class="hermes-papel-svg" viewBox="0 0 60 76" width="60" height="76" focusable="false" aria-hidden="true">' +
+        '<rect x="2.2" y="4" width="55.6" height="69.5" rx="3.2" fill="#ffe56a" stroke="#d9b83c" stroke-width="1.15"/>' +
+        '<rect x="19" y="0.6" width="22" height="7.2" rx="1.1" fill="#fff6c8" opacity="0.92"/>' +
+        '<path d="M10 20.5q8-2.2 20 0t18 1" fill="none" stroke="#6b5420" stroke-width="1.55" stroke-linecap="round"/>' +
+        '<path d="M10 30.5q10 1.8 22-1.1t16 0.2" fill="none" stroke="#6b5420" stroke-width="1.55" stroke-linecap="round"/>' +
+        '<path d="M10 40.5q6-2 18 1.1t20-1" fill="none" stroke="#6b5420" stroke-width="1.55" stroke-linecap="round"/>' +
+        '<path d="M10 50.5q9 1.1 16 0t14 1" fill="none" stroke="#6b5420" stroke-width="1.55" stroke-linecap="round"/>' +
+        '<path d="M10 60.5q8-1.1 14 0.2" fill="none" stroke="#6b5420" stroke-width="1.55" stroke-linecap="round"/>' +
+      '</svg>' +
+      '<span class="hermes-papel-n" id="hermesPapelN"></span>';
+    visor.appendChild(el);
+    return el;
+  }
+
+  function syncPapel() {
+    var visor = $('hermesVisor');
+    if (!visor) return;
+    var el = ensurePapel();
+    if (!el) return;
+    var n = pending().length;
+    var modo = modoLendo();
+    var show = n > 0;
+    el.hidden = !show;
+    var nEl = $('hermesPapelN');
+    if (nEl) {
+      nEl.textContent = n > 9 ? '9+' : String(n);
+      nEl.hidden = !show;
+    }
+    if (show) {
+      visor.setAttribute('data-lendo', modo);
+      visor.classList.add('is-lendo');
+      visor.classList.toggle('is-lendo-ativo', modo === 'ativo');
+    } else {
+      visor.removeAttribute('data-lendo');
+      visor.classList.remove('is-lendo', 'is-lendo-ativo');
     }
   }
 
@@ -564,6 +644,7 @@
     startPoll();
     fecharLeitura();
     syncBalloon();
+    syncPapel();
     var shell = $('shell');
     if (shell && window.MutationObserver) {
       new MutationObserver(function () { renderPostit(); syncBalloon(); })
@@ -589,7 +670,8 @@
     abrirLeitura: function () { fecharLeitura(); },
     fecharLeitura: fecharLeitura,
     selecionar: selecionar,
-    lendo: function () { return false; },
+    lendo: modoLendo,
+    setLendo: setLendo,
     atual: atual,
     onChange: function (cb) { if (typeof cb === 'function') changeCbs.push(cb); }
   };

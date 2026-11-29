@@ -917,6 +917,9 @@
       avisosBtn.setAttribute('aria-pressed', 'false');
     }
     if (avisosLabel) avisosLabel.textContent = 'Ouvir avisos';
+    if (window.HermesAvisosFonte && window.HermesAvisosFonte.setLendo) {
+      window.HermesAvisosFonte.setLendo('');
+    }
     updateAvisosBadge();
   }
   function updateAvisosBadge() {
@@ -945,6 +948,9 @@
     else if (listening) stopListen(false);
     else stopSpeaking();
     avisosOn = true;
+    if (window.HermesAvisosFonte && window.HermesAvisosFonte.setLendo) {
+      window.HermesAvisosFonte.setLendo('ativo');
+    }
     const my = ++turn;
     if (avisosBtn) {
       avisosBtn.classList.add('is-playing');

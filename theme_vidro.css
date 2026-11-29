@@ -269,6 +269,50 @@ body:has(#shell:not(.hidden)){height:100vh;overflow:hidden;background:var(--ambi
   background:radial-gradient(70% 80% at 50% 62%,rgba(80,240,220,.10),transparent 70%)}
 .hermes-visor.has-3d[data-state="listen"] .hermes-3d{background:radial-gradient(70% 80% at 50% 62%,rgba(80,240,220,.2),transparent 72%)}
 @media (max-height:640px){.hermes-visor.has-3d{height:clamp(130px,30vh,170px)}}
+/* Papelzinho amarelo que o Hermes segura no peito. Absoluto no visor — não aumenta a sidebar. */
+.hermes-papel{
+  position:absolute;left:50%;bottom:1px;z-index:5;pointer-events:none;
+  width:32px;height:40px;margin-left:-16px;
+  transform:rotate(-8deg);transform-origin:50% 100%;
+  filter:drop-shadow(0 2px 3px rgba(0,0,0,.32));
+}
+.hermes-papel[hidden]{display:none!important}
+.hermes-papel-svg{display:block;width:100%;height:100%}
+.hermes-papel-n{
+  position:absolute;right:3px;top:7px;
+  font:700 8px/1 ui-sans-serif,system-ui,sans-serif;
+  color:#5a4314;text-shadow:0 0 2px #ffe56a;
+}
+.hermes-visor.has-3d .hermes-papel{
+  bottom:auto;top:41%;
+  width:clamp(46px,26%,60px);height:auto;aspect-ratio:60/76;
+  margin-left:calc(clamp(46px,26%,60px) / -2);
+  transform:rotate(-7deg);
+  transform-origin:50% 80%;
+  filter:drop-shadow(0 3px 5px rgba(0,0,0,.38));
+}
+.hermes-visor.has-3d .hermes-papel-n{font-size:9px;right:4px;top:8px}
+.hermes-visor.has-3d.is-lendo-ativo .hermes-papel{
+  animation:hermes-papel-ler 1.7s ease-in-out infinite;
+}
+@keyframes hermes-papel-ler{
+  0%,100%{transform:rotate(-7deg)}
+  50%{transform:translateY(-6%) rotate(-4.5deg)}
+}
+.hermes-visor.is-lendo:not(.has-3d) .hermes-screen{
+  transform:rotateX(7deg) rotate(-2deg);transform-origin:50% 80%;
+}
+.hermes-visor.is-lendo:not(.has-3d) .hermes-pupil{
+  animation:hermes-olho-ler 2s ease-in-out infinite;
+}
+@keyframes hermes-olho-ler{
+  0%,8%{transform:translate(-7px,3px)}
+  92%,100%{transform:translate(7px,4px)}
+}
+@media (prefers-reduced-motion:reduce){
+  .hermes-visor.has-3d.is-lendo-ativo .hermes-papel,
+  .hermes-visor.is-lendo:not(.has-3d) .hermes-pupil{animation:none}
+}
 .hermes-status{
   margin:5px 2px 0;padding:3px 8px;border-radius:10px;
   font-size:11px;font-weight:700;line-height:1.35;color:#d5e6f6;

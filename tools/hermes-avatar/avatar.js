@@ -1,6 +1,6 @@
 /* Hermes 3D — robô compacto procedural (Three.js). Sem modelo externo, sem rede, sem chaves.
-   API: HermesAvatar.create(container, {view:'bust'|'full'}) -> { setState, setLevel, wave, setView, dispose }
-        HermesAvatar.attachToSite() liga o avatar ao #hermesVisor do EscalaMed (lê data-state e --mouth). */
+   API: HermesAvatar.create(container, {view:'bust'|'full'}) -> { setState, setLevel, setReading, wave, setView, dispose }
+        HermesAvatar.attachToSite() liga o avatar ao #hermesVisor do EscalaMed (lê data-state, --mouth e data-lendo). */
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
   MeshBasicMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
@@ -475,8 +475,10 @@ function create(container, opts) {
   let yaw = opts.yaw != null ? opts.yaw : 0.42;
   let state = 'idle', level = 0, lvl = 0;
   let waveT = opts.greet === false ? -1 : 0;   // aceno ao abrir
-  const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0, curl: 0.95, lift: 0, sway: 0 };
+  const s = { lx: 0, ly: 0, blink: 0, brow: 0, open: 1, happy: 0, headX: 0, headY: 0, headZ: 0, curl: 0.95, lift: 0, sway: 0, read: 0 };
   let nextBlink = 0.9, blinkT = -1, lookT = 0, lookX = 0, lookY = 0;
+  let reading = 0; // 0 parado, 1 segura o papel, 2 lendo ativo (voz ou aba)
+  const scan = { line: 0, t: 0, hold: 0, lx: 0 };
   const dance = { on: false, kind: '', t: 0, p: 0, dur: 0, dir: 0, hold: false, psi: 0, F: null };
   let lastKind = '';
   let nextSpin = rnd(8, 12);          // primeiro giro cedo; os seguintes a cada 20–40 s
@@ -518,7 +520,7 @@ function create(container, opts) {
   // `force` (botão da prévia) dança mesmo no meio de um aceno ou gesto.
   function startSpin(force, kind) {
     if (dance.on) return;
-    if (!force && (calm || state !== 'idle' || waveT >= 0)) return;
+    if (!force && (calm || state !== 'idle' || waveT >= 0 || reading)) return;
     gest.n = ''; gest.t = 0;
     let k = kind && DANCES[kind] ? kind : '';
     if (!k) { do { k = DANCE_KEYS[Math.floor(Math.random() * DANCE_KEYS.length)]; } while (k === lastKind && DANCE_KEYS.length > 1); }
@@ -564,7 +566,7 @@ function create(container, opts) {
         if (nextSpin <= 0 && waveT < 0) startSpin(false);
       }
     } else {
-      if (state !== 'idle' && !dance.hold && !dance.dir) dance.dir = dance.t / dance.dur < 0.2 ? -2.4 : 2.4;
+      if ((state !== 'idle' || reading) && !dance.hold && !dance.dir) dance.dir = dance.t / dance.dur < 0.2 ? -2.4 : 2.4;
       dance.t += dt * (dance.dir || 1);
       if (dance.t >= dance.dur || dance.t <= 0) { dance.on = false; dance.dir = 0; dance.hold = false; dance.psi = 0; dance.F = null; }
       else { dance.p = dance.t / dance.dur; dance.F = danceFrame(dance.kind, dance.p, reduce ? 0.65 : 1); dance.psi = dance.F.psi; }
@@ -576,12 +578,12 @@ function create(container, opts) {
     // gestos sutis no ocioso
     let tapA = 0, shrug = 0, armG = 0;
     if (gest.n === '') {
-      if (state === 'idle' && !spinning && waveT < 0 && !calm && !reduce) {
+      if (state === 'idle' && !reading && !spinning && waveT < 0 && !calm && !reduce) {
         nextGest -= dt;
         if (nextGest <= 0) { const names = Object.keys(GESTS); startGesture(names[Math.floor(Math.random() * names.length)]); nextGest = rnd(6, 12); }
       }
     } else {
-      gest.t += dt * (state !== 'idle' ? 3 : 1);
+      gest.t += dt * (state !== 'idle' || reading ? 3 : 1);
       const p = gest.t / gest.d, e = Math.sin(Math.PI * Math.min(1, p));
       if (gest.t >= gest.d) { gest.n = ''; }
       else if (gest.n === 'nod') { hx += Math.max(0, Math.sin(p * Math.PI * 4)) * 0.2; brow += 0.2 * e; }
@@ -590,6 +592,40 @@ function create(container, opts) {
       else if (gest.n === 'tap') { tapA = Math.max(0, Math.sin(p * Math.PI * 6)) * 0.24; }
       else if (gest.n === 'look') { const q = Math.sin(p * Math.PI * 2); tx = q * 0.85; hy += q * 0.22; }
       else if (gest.n === 'arm') { armG = e; brow += 0.3 * e; hz += 0.05 * e; }
+    }
+
+    // leitura humana: cabeça baixa no papel, olhos varrem da esquerda pra direita, pisca e passa a linha
+    s.read = damp(s.read, reading ? 1 : 0, 8, dt);
+    if (s.read > 0.2) {
+      if (reduce) {
+        tx = 0; ty = 0.55; hx = 0.4; hy = 0; hz = -0.03; brow = Math.max(brow, 0.3);
+      } else {
+        if (scan.hold > 0) {
+          scan.hold -= dt;
+          tx = scan.lx;
+          ty = 0.42 + scan.line * 0.14;
+        } else {
+          scan.t += dt;
+          const dur = (reading === 2 ? 1.35 : 1.9) + scan.line * 0.08;
+          const p = Math.min(1, scan.t / dur);
+          const e = p < 0.06 ? 0 : p > 0.94 ? 1 : (p - 0.06) / 0.88;
+          const ease = e * e * (3 - 2 * e);
+          scan.lx = -0.78 + 1.56 * ease;
+          tx = scan.lx;
+          ty = 0.42 + scan.line * 0.14;
+          if (p >= 1) {
+            scan.t = 0;
+            if (blinkT < 0 && Math.random() < 0.78) { blinkT = 0; nextBlink = 1.8 + Math.random() * 2.4; }
+            scan.line = (scan.line + 1) % 3;
+            scan.hold = 0.16 + Math.random() * 0.22;
+          }
+        }
+        hx = 0.42 + (reading === 2 ? 0.05 : 0) + Math.sin(t * 1.3) * 0.012;
+        hy = tx * 0.1;
+        hz = -0.04 + tx * 0.04;
+        brow = Math.max(brow, 0.35);
+        happy = Math.max(happy, 0.12);
+      }
     }
 
     s.lx = damp(s.lx, tx, 7, dt); s.ly = damp(s.ly, ty, 7, dt);
@@ -604,7 +640,7 @@ function create(container, opts) {
     R.body.position.set(bx, by, bz);
     R.body.rotation.y = psi;
     R.hip.rotation.set(F ? F.hx : 0, F ? F.hy : 0, (F ? F.hz : 0) + Math.sin(t * 0.8) * 0.012 * m + shift * 0.8);
-    R.spine.rotation.set(F ? F.sx : 0, F ? F.sy : 0, F ? F.sz : 0);
+    R.spine.rotation.set((F ? F.sx : 0) + 0.16 * s.read, F ? F.sy : 0, F ? F.sz : 0);
     R.up.position.y = -0.9 + br * 0.012;
     R.torso.scale.set(1 + br * 0.006, 1 + br * 0.01, 1 + br * 0.006);
     R.root.rotation.y = yaw + Math.sin(t * 0.45) * 0.05 * m + (state === 'listen' ? -0.12 : 0);
@@ -624,14 +660,24 @@ function create(container, opts) {
     R.armL.shoulder.position.y = 0.17 + s.lift * 0.035;
     const talk = state === 'speak' ? lvl : 0;
     const wv = Math.sin(waveT * 9) * wave;
-    const restR = { sx: 0.12, out: 0.62 - br * 0.01, ex: -0.25, bend: 1.75, curl: 1.0 };
-    const restL = {
+    const bob = s.read * (reading === 2 ? Math.sin(t * 2.15) * 0.03 : Math.sin(t * 1.45) * 0.012);
+    const hold = { sx: -1.2 + bob, out: 0.42, ex: -0.15, bend: 1.48, curl: 0.32, sy: 0.55, ey: -0.15 };
+    let restR = { sx: 0.12, out: 0.62 - br * 0.01, ex: -0.25, bend: 1.75, curl: 1.0 };
+    let restL = {
       sx: lerp(-0.12 - talk * 0.25 - armG * 0.2, 0.3, wave),
       out: lerp(0.16 + br * 0.01 + talk * 0.2 + s.lift * 0.1 + armG * 0.22, 2.25, wave),
       ex: lerp(-0.35 - talk * 0.5 - armG * 0.9, 0, wave),
       bend: lerp(0.08 - talk * 0.1, -(0.7 + wv * 0.4), wave),
       curl: lerp(0.95 - talk * 0.5 - armG * 0.6, 0.12, wave)
     };
+    if (s.read > 0.01) {
+      const mix = (a, b) => ({
+        sx: lerp(a.sx, b.sx, s.read), out: lerp(a.out, b.out, s.read),
+        ex: lerp(a.ex, b.ex, s.read), bend: lerp(a.bend, b.bend, s.read), curl: lerp(a.curl, b.curl, s.read)
+      });
+      restR = mix(restR, hold);
+      restL = mix(restL, hold);
+    }
     const poseArm = (arm, rest, A) => {
       const w = A ? A.w : 0, sg = arm.s;
       arm.shoulder.rotation.set(lerp(rest.sx, A ? A.sx : 0, w), 0, sg * lerp(rest.out, A ? A.out : 0, w));
@@ -641,8 +687,24 @@ function create(container, opts) {
     };
     poseArm(R.armR, restR, F && F.aR);
     poseArm(R.armL, restL, F && F.aL);
-    R.armR.hand.rotation.set(0, 0, 0.3 * (1 - (F ? F.aR.w : 0)));
-    R.armL.hand.rotation.set(0, lerp(0, 0.4, wave), wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25);
+    if (s.read > 0.01) {
+      const sy = (hold.sy || 0) * s.read, ey = (hold.ey || 0) * s.read;
+      R.armR.shoulder.rotation.y = sy;
+      R.armL.shoulder.rotation.y = -sy;
+      R.armR.elbow.rotation.y = ey;
+      R.armL.elbow.rotation.y = -ey;
+    }
+    const rw = F && F.aR ? F.aR.w : 0;
+    R.armR.hand.rotation.set(
+      lerp(0, -0.28, s.read),
+      lerp(0, 0.22, s.read),
+      lerp(0.3 * (1 - rw), 0.12, s.read)
+    );
+    R.armL.hand.rotation.set(
+      lerp(0, -0.28, s.read),
+      lerp(lerp(0, 0.4, wave), -0.22, s.read),
+      lerp(wv * 0.2 * wave + Math.sin(t * 7) * talk * 0.15 + Math.sin(t * 8) * armG * 0.25, -0.12, s.read)
+    );
     // anéis das orelhas pulsam com a voz / ao ouvir
     const glow = state === 'speak' ? 0.6 + lvl * 0.4 : state === 'listen' ? 0.7 + Math.sin(t * 5) * 0.3 : state === 'think' ? 0.6 + Math.sin(t * 3) * 0.25 : 0.9;
     R.rings.forEach((r) => { r.material.opacity = glow; });
@@ -659,6 +721,11 @@ function create(container, opts) {
     canvas: cv,
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
+    setReading(v) {
+      if (v === 'ativo' || v === 2 || v === '2') reading = 2;
+      else if (v === '1' || v === 1 || v === true || v === 'lendo') reading = 1;
+      else reading = 0;
+    },
     wave() { waveT = 0; },
     spin(kind) { startSpin(true, kind); },
     dance(kind) { startSpin(true, kind); },
@@ -735,12 +802,13 @@ function attachToSite() {
     if (!av) return;
     av.setState(visor.dataset.state || 'idle');
     av.setLevel(parseFloat(visor.style.getPropertyValue('--mouth')) || 0);
+    av.setReading(visor.dataset.lendo || '');
     if (!now || now - checkT > 400) {        // visível? (no celular o menu fica fechado)
       checkT = now || 0;
       const v = onScreen();
       if (v !== wasVisible) {
         av.setVisible(v);
-        if (v && !greeted) { greeted = true; av.wave(); }
+        if (v && !greeted) { greeted = true; if (!visor.dataset.lendo) av.wave(); }
         if (!v) greeted = shell && !shell.classList.contains('hidden') ? greeted : false;
         wasVisible = v;
       }
