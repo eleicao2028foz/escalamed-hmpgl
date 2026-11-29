@@ -22,8 +22,10 @@
  *    O aviso só reaparece se o texto mudar (ex.: mudou a quantidade de
  *    trocas) ou se chegar um aviso novo. Para reexibir tudo no teste:
  *    localStorage.removeItem('escalamed.hermesAvisosResolvidos').
- * 5. Colocação do post-it (prévia): ?lugar=topo|abaixo|hermes
- *    ou localStorage.escalamedHermesPostitLugar.
+ * 5. Os avisos aparecem só no post-it do canto (e no selo, no celular).
+ *    Não há folha grande nem texto no painel do Hermes.
+ * 6. Colocação do post-it: canto superior direito (padrão). Prévia:
+ *    ?lugar=topo|abaixo|hermes ou localStorage.escalamedHermesPostitLugar.
  */
 (function (root) {
   'use strict';
@@ -294,25 +296,7 @@
         '</div>';
       main.appendChild(postit);
     }
-    var leitura = $('hermesLeitura');
-    if (!leitura) {
-      leitura = document.createElement('div');
-      leitura.id = 'hermesLeitura';
-      leitura.className = 'hermes-leitura';
-      leitura.hidden = true;
-      leitura.innerHTML =
-        '<button type="button" class="hermes-leitura-backdrop" id="hermesLeituraBackdrop" tabindex="-1" aria-label="Fechar aviso"></button>' +
-        '<figure class="hermes-leitura-papel" id="hermesLeituraPapel" role="dialog" aria-modal="true" aria-labelledby="hermesLeituraTexto">' +
-          '<button type="button" class="hermes-leitura-fechar" id="hermesLeituraFechar" aria-label="Fechar aviso">×</button>' +
-          '<svg class="hermes-leitura-fita" viewBox="0 0 80 24" width="80" height="24" aria-hidden="true">' +
-            '<rect x="4" y="4" width="72" height="14" rx="1.5" fill="#f7e6a1" fill-opacity=".82" transform="rotate(-8 40 12)"/>' +
-          '</svg>' +
-          '<p class="hermes-leitura-texto" id="hermesLeituraTexto"></p>' +
-          '<button type="button" class="hermes-leitura-resolvido" id="hermesLeituraResolvido">Resolvido ✓</button>' +
-        '</figure>';
-      var shell = $('shell') || document.body;
-      shell.appendChild(leitura);
-    }
+    fecharLeitura();
     return postit;
   }
 
@@ -324,22 +308,13 @@
       if (!t) return;
       if (t.id === 'hermesPostitFab' || t.closest && t.closest('#hermesPostitFab')) {
         e.preventDefault();
-        var items = pending();
-        if (items[0]) abrirLeitura(items[0]);
+        toggleCartao();
         return;
       }
       if (t.classList && t.classList.contains('hermes-postit-tab')) {
         e.preventDefault();
         selectedId = t.getAttribute('data-id');
         renderPostit();
-        var cur = pending().filter(function (a) { return a.id === selectedId; })[0];
-        if (cur) abrirLeitura(cur);
-        return;
-      }
-      if (t.id === 'hermesPostitFolha' || (t.closest && t.closest('#hermesPostitFolha') && !t.classList.contains('hermes-postit-resolvido') && t.id !== 'hermesPostitResolvido')) {
-        if (t.id === 'hermesPostitResolvido' || (t.classList && t.classList.contains('hermes-postit-resolvido'))) return;
-        var c = atual();
-        if (c) abrirLeitura(c);
         return;
       }
       if (t.id === 'hermesPostitResolvido' || (t.classList && t.classList.contains('hermes-postit-resolvido') && t.closest && t.closest('#hermesPostit'))) {
@@ -347,19 +322,9 @@
         resolverAtual();
         return;
       }
-      if (t.id === 'hermesLeituraResolvido' || (t.classList && t.classList.contains('hermes-leitura-resolvido'))) {
-        e.preventDefault();
-        resolverAtual();
-        fecharLeitura();
-        return;
-      }
-      if (t.id === 'hermesLeituraFechar' || t.id === 'hermesLeituraBackdrop' || (t.classList && t.classList.contains('hermes-leitura-backdrop'))) {
-        e.preventDefault();
-        fecharLeitura();
-      }
     });
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && leituraAberta) fecharLeitura();
+      if (e.key === 'Escape') fecharCartao();
     });
   }
 
@@ -380,12 +345,11 @@
     var next = pending();
     if (!next.length) {
       selectedId = null;
-      fecharLeitura();
+      fecharCartao();
       return;
     }
     selectedId = next[Math.min(idx, next.length - 1)].id;
     renderPostit();
-    if (leituraAberta) abrirLeitura(atual());
   }
 
   function placeNode(postit, lugar) {
@@ -441,57 +405,42 @@
     });
   }
 
-  function positionLeitura() {
-    var papel = $('hermesLeituraPapel');
-    var visor = $('hermesVisor');
-    if (!papel) return;
-    papel.style.left = '';
-    papel.style.top = '';
-    if (window.matchMedia && window.matchMedia('(max-width:900px)').matches) return;
-    if (!visor) return;
-    var r = visor.getBoundingClientRect();
-    var w = papel.offsetWidth || 300;
-    var h = papel.offsetHeight || 220;
-    var left = Math.round(r.right - 18);
-    var top = Math.round(r.top + r.height / 2 - h / 2 - 10);
-    if (left + w > window.innerWidth - 16) left = window.innerWidth - w - 16;
-    if (top < 16) top = 16;
-    if (top + h > window.innerHeight - 16) top = Math.max(16, window.innerHeight - h - 16);
-    papel.style.left = left + 'px';
-    papel.style.top = top + 'px';
-  }
-
-  function abrirLeitura(aviso) {
-    ensureMarkup();
-    if (!aviso) return;
-    selectedId = aviso.id;
-    var box = $('hermesLeitura');
-    var p = $('hermesLeituraTexto');
-    var papel = $('hermesLeituraPapel');
-    if (p) p.textContent = aviso.texto;
-    if (box) {
-      box.hidden = false;
-      box.classList.remove('is-in');
-      void box.offsetWidth;
-      box.classList.add('is-open', 'is-in');
-    }
-    if (papel) {
-      papel.classList.remove('is-in');
-      void papel.offsetWidth;
-      papel.classList.add('is-in');
-    }
-    leituraAberta = true;
-    positionLeitura();
-    renderPostit();
-  }
-
   function fecharLeitura() {
+    /* v4.19: a folha grande ao lado do Hermes foi desligada. */
     var box = $('hermesLeitura');
     if (box) {
       box.classList.remove('is-open', 'is-in');
       box.hidden = true;
     }
     leituraAberta = false;
+  }
+
+  function toggleCartao() {
+    var postit = $('hermesPostit');
+    if (!postit) return;
+    if (postit.classList.contains('is-open')) fecharCartao();
+    else abrirCartao();
+  }
+  function abrirCartao() {
+    var postit = $('hermesPostit');
+    if (postit) {
+      postit.classList.add('is-open');
+      var fab = $('hermesPostitFab');
+      if (fab) fab.setAttribute('aria-expanded', 'true');
+    }
+  }
+  function fecharCartao() {
+    var postit = $('hermesPostit');
+    if (postit) postit.classList.remove('is-open');
+    var fab = $('hermesPostitFab');
+    if (fab) fab.setAttribute('aria-expanded', 'false');
+  }
+
+  /* Só escolhe o recado no post-it do canto — não abre folha grande. */
+  function selecionar(aviso) {
+    if (!aviso) return;
+    selectedId = aviso.id;
+    renderPostit();
   }
 
   function updateBadge() {
@@ -512,37 +461,21 @@
     }
   }
 
-  function syncBalloon(forceText) {
+  function syncBalloon() {
+    /* Avisos ficam só no post-it do canto; não entram no painel do Hermes. */
     var el = $('hermesStatus');
     if (!el) return;
-    if (forceText != null) return;
-    if (leituraAberta) return;
-    if (root.HermesAvisos && root.HermesAvisos.playing && root.HermesAvisos.playing()) return;
-    var items = pending();
-    if (!items.length) {
-      if (el.dataset.kind === 'aviso') {
-        el.hidden = true;
-        el.textContent = '';
-        el.removeAttribute('data-kind');
-      }
-      return;
+    if (el.dataset.kind === 'aviso') {
+      el.hidden = true;
+      el.textContent = '';
+      el.removeAttribute('data-kind');
+      el.removeAttribute('title');
+      el.removeAttribute('aria-live');
     }
-    if (rotIndex >= items.length) rotIndex = 0;
-    var a = items[rotIndex];
-    el.hidden = false;
-    el.dataset.kind = 'aviso';
-    el.textContent = a.texto;
-    el.title = a.texto;
-    el.setAttribute('aria-live', 'polite');
   }
 
   function startRotate() {
-    if (rotTimer) clearInterval(rotTimer);
-    rotTimer = setInterval(function () {
-      var items = pending();
-      if (items.length > 1) rotIndex = (rotIndex + 1) % items.length;
-      syncBalloon();
-    }, 7000);
+    if (rotTimer) { clearInterval(rotTimer); rotTimer = 0; }
   }
 
   function sigOf(list) {
@@ -575,14 +508,13 @@
     refresh();
     startRotate();
     startPoll();
+    fecharLeitura();
+    syncBalloon();
     var shell = $('shell');
     if (shell && window.MutationObserver) {
       new MutationObserver(function () { renderPostit(); syncBalloon(); })
         .observe(shell, { attributes: true, attributeFilter: ['class'] });
     }
-    window.addEventListener('resize', function () {
-      if (leituraAberta) positionLeitura();
-    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
@@ -600,9 +532,10 @@
     refresh: refresh,
     setLugar: setLugar,
     lugar: lugarAtual,
-    abrirLeitura: abrirLeitura,
+    abrirLeitura: function () { fecharLeitura(); },
     fecharLeitura: fecharLeitura,
-    lendo: function () { return leituraAberta; },
+    selecionar: selecionar,
+    lendo: function () { return false; },
     atual: atual,
     onChange: function (cb) { if (typeof cb === 'function') changeCbs.push(cb); }
   };

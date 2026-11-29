@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════
-   EscalaMed · v4.18 · Glassy Sidebar V10 — Vidro Azul-Escuro
+   EscalaMed · v4.19 · Glassy Sidebar V10 — Vidro Azul-Escuro
    Carregado DEPOIS de styles.css e theme_foz.css.
    Só a TELA (@media screen): impressão/PDF seguem as regras originais.
    Lógica, IDs e markup funcional do app permanecem os mesmos.
@@ -504,7 +504,7 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
 @media screen{
 
 
-/* ── v4.18: post-it de avisos do Hermes + folha grande de leitura ── */
+/* ── v4.18–4.19: post-it de avisos no canto (sem folha grande ao lado do Hermes) ── */
 .hermes-status[data-kind="aviso"]{color:#ffe9b0;background:rgba(255,236,170,.10)}
 .hermes-postit{
   z-index:25;pointer-events:none;
@@ -601,7 +601,7 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
   position:fixed;inset:0;z-index:400;pointer-events:none;
   isolation:isolate;
 }
-.hermes-leitura[hidden]{display:none!important}
+.hermes-leitura,[id="hermesLeitura"]{display:none!important}
 .hermes-leitura-backdrop{
   position:absolute;inset:0;pointer-events:auto;
   background:rgba(15,23,42,.12);border:0;padding:0;margin:0;width:100%;height:100%;
@@ -651,6 +651,7 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
   }
   .hermes-postit-lugar-topo .hermes-postit-card,
   .hermes-postit-lugar-abaixo .hermes-postit-card{display:none}
+  .hermes-postit.is-open .hermes-postit-card{display:block}
   .hermes-postit-lugar-topo .hermes-postit-fab,
   .hermes-postit-lugar-abaixo .hermes-postit-fab{display:block}
   .hermes-postit-lugar-hermes .hermes-postit-fab{display:none}

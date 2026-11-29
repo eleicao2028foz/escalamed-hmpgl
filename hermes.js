@@ -958,9 +958,8 @@
       for (let i = 0; i < items.length; i++) {
         if (!avisosOn || my !== turn) return;
         const a = items[i];
-        showStatus(a.texto, 'aviso');
-        if (window.HermesAvisosFonte && window.HermesAvisosFonte.abrirLeitura) {
-          window.HermesAvisosFonte.abrirLeitura(a);
+        if (window.HermesAvisosFonte && window.HermesAvisosFonte.selecionar) {
+          window.HermesAvisosFonte.selecionar(a);
         }
         setState('speak');
         const ok = await speakReply(a.texto, my, null, { quiet: true });
