@@ -17,6 +17,10 @@
  *      • trocas-pendentes — há trocas em "a_revisar" ou "importada".
  *        O texto leva a quantidade; se ela mudar, o aviso volta.
  *      • escala-ausente-YYYY-MM — não há escala do mês atual ou do próximo.
+ *      • contratos-vencendo-60d — há contratos com vigência acabando
+ *        nos próximos 60 dias (campo fim, mesma regra do app).
+ *      • contratos-vencidos-sem-vigencia — há contratos já vencidos
+ *        ou sem data de vigência (fim vazio).
  * 4. "Resolvido ✓" grava em localStorage a chave
  *    escalamed.hermesAvisosResolvidos, com {id, hash} (hash do texto).
  *    O aviso só reaparece se o texto mudar (ex.: mudou a quantidade de
@@ -188,7 +192,57 @@
         }
       });
     }
+    var ctr = contarContratos(data, now);
+    if (ctr) {
+      if (ctr.vencendo > 0) {
+        out.push({
+          id: 'contratos-vencendo-60d',
+          tipo: 'dinamico',
+          prioridade: 74,
+          texto: ctr.vencendo === 1
+            ? 'Bruna, há 1 contrato vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
+            : 'Bruna, há ' + ctr.vencendo + ' contratos vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
+        });
+      }
+      if (ctr.vencidosOuSem > 0) {
+        out.push({
+          id: 'contratos-vencidos-sem-vigencia',
+          tipo: 'dinamico',
+          prioridade: 75,
+          texto: ctr.vencidosOuSem === 1
+            ? 'Bruna, há 1 contrato vencido ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
+            : 'Bruna, há ' + ctr.vencidosOuSem + ' contratos vencidos ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
+        });
+      }
+    }
     return out;
+  }
+
+  /* Mesma regra do app (ctrStatus / AVISO_DIAS = 60): campo fim em
+     S.data.contracts (tabela public.contracts). Não usa a planilha local. */
+  var AVISO_DIAS_CONTRATO = 60;
+  function diasAteFim(fim, now) {
+    if (!fim) return null;
+    var s = String(fim).trim();
+    if (!s) return null;
+    var iso = s.length >= 10 ? s.slice(0, 10) : s;
+    var tEnd = Date.parse(iso + 'T23:59:59-03:00');
+    if (isNaN(tEnd)) return null;
+    var tNow = (now && now.getTime) ? now.getTime() : Date.now();
+    return Math.round((tEnd - tNow) / 864e5);
+  }
+  function contarContratos(data, now) {
+    if (!data || !Array.isArray(data.contracts)) return null;
+    var vencendo = 0, vencidosOuSem = 0;
+    for (var i = 0; i < data.contracts.length; i++) {
+      var c = data.contracts[i];
+      if (!c) continue;
+      var dias = diasAteFim(c.fim, now);
+      if (dias == null) vencidosOuSem++;
+      else if (dias < 0) vencidosOuSem++;
+      else if (dias <= AVISO_DIAS_CONTRATO) vencendo++;
+    }
+    return { vencendo: vencendo, vencidosOuSem: vencidosOuSem, total: data.contracts.length };
   }
 
   function manuais() {
