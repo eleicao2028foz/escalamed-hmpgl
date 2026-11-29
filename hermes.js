@@ -885,6 +885,9 @@
     return isNaN(d.getTime()) ? null : d;
   }
   function activeAvisos(now) {
+    if (window.HermesAvisosFonte && typeof window.HermesAvisosFonte.pending === 'function') {
+      return window.HermesAvisosFonte.pending(now);
+    }
     now = now || new Date();
     const list = Array.isArray(window.HERMES_AVISOS) ? window.HERMES_AVISOS : [];
     const heard = readHeard();
@@ -955,14 +958,16 @@
       for (let i = 0; i < items.length; i++) {
         if (!avisosOn || my !== turn) return;
         const a = items[i];
-        showStatus(a.texto, 'reply');
+        showStatus(a.texto, 'aviso');
+        if (window.HermesAvisosFonte && window.HermesAvisosFonte.abrirLeitura) {
+          window.HermesAvisosFonte.abrirLeitura(a);
+        }
         setState('speak');
         const ok = await speakReply(a.texto, my, null, { quiet: true });
         if (!avisosOn || my !== turn) return;
-        if (a.id && ok) {
-          const heard = readHeard();
-          heard.add(String(a.id));
-          writeHeard(heard);
+        if (window.HermesAvisosFonte && window.HermesAvisosFonte.refresh) {
+          window.HermesAvisosFonte.refresh();
+        } else {
           updateAvisosBadge();
         }
       }
@@ -981,12 +986,19 @@
     });
   }
   updateAvisosBadge();
+  if (window.HermesAvisosFonte && window.HermesAvisosFonte.onChange) {
+    window.HermesAvisosFonte.onChange(updateAvisosBadge);
+    window.HermesAvisosFonte.refresh();
+  }
   window.HermesAvisos = {
     pending: function () { return activeAvisos(); },
     heard: function () { return Array.from(readHeard()); },
     playing: function () { return avisosOn; },
     resetHeard: function () { writeHeard(new Set()); updateAvisosBadge(); },
-    refresh: function () { updateAvisosBadge(); }
+    refresh: function () {
+      if (window.HermesAvisosFonte && window.HermesAvisosFonte.refresh) window.HermesAvisosFonte.refresh();
+      updateAvisosBadge();
+    }
   };
 
   // Destrava o áudio já no primeiro toque no campo/botões (antes de qualquer espera de rede).
