@@ -16,7 +16,9 @@
  *    pelo app — sem service_role):
  *      • trocas-pendentes — há trocas em "a_revisar" ou "importada".
  *        O texto leva a quantidade; se ela mudar, o aviso volta.
- *      • escala-ausente-YYYY-MM — não há escala do mês atual ou do próximo.
+ *      • escala-ausente-YYYY-MM — o mês atual ou o próximo não tem escala
+ *        salva (publicada). Some quando ela salvar, ou se já houver envio
+ *        desse mês na fila (recebido/organizando/rascunho_pronto).
  *      • contratos-vencendo-60d — há contratos com vigência acabando
  *        nos próximos 60 dias (campo fim, mesma regra do app).
  *      • contratos-vencidos-sem-vigencia — há contratos já vencidos
@@ -146,18 +148,23 @@
     return MESES[i] || ym;
   }
 
+  /* Escala "salva" = pelo menos um setor publicado no mês (status published).
+     Rascunho (draft) não conta: é o que a Bruna ainda não salvou. */
   function temEscala(data, ym) {
     if (!data || !Array.isArray(data.schedules)) return null;
-    var i, s;
-    for (i = 0; i < data.schedules.length; i++) {
-      if (data.schedules[i] && data.schedules[i].month_ref === ym) return true;
+    for (var i = 0; i < data.schedules.length; i++) {
+      var sc = data.schedules[i];
+      if (sc && sc.month_ref === ym && sc.status === 'published') return true;
     }
-    var shifts = data.shifts || [];
-    for (i = 0; i < shifts.length; i++) {
-      s = shifts[i];
-      if (!s) continue;
-      var mes = s._month || String(s.starts_at || s.startsAt || '').slice(0, 7);
-      if (mes === ym) return true;
+    return false;
+  }
+
+  /* Envio da fila ainda em andamento para o mês: o aviso de "falta subir" some. */
+  var FILA_EM_ANDAMENTO = { recebido: 1, organizando: 1, rascunho_pronto: 1 };
+  function filaEmAndamento(data, ym) {
+    var fila = data && Array.isArray(data.escalaImportacoes) ? data.escalaImportacoes : [];
+    for (var i = 0; i < fila.length; i++) {
+      if (fila[i] && fila[i].mes_ref === ym && FILA_EM_ANDAMENTO[fila[i].status]) return true;
     }
     return false;
   }
@@ -185,12 +192,12 @@
       var cur = ymAgora(now);
       var nxt = proximoYm(cur);
       [cur, nxt].forEach(function (ym) {
-        if (temEscala(data, ym) === false) {
+        if (temEscala(data, ym) === false && !filaEmAndamento(data, ym)) {
           out.push({
             id: 'escala-ausente-' + ym,
             tipo: 'dinamico',
             prioridade: ym === cur ? 70 : 60,
-            texto: 'Bruna, a escala de ' + nomeMes(ym) + ' ainda não foi atualizada.'
+            texto: 'Bruna, falta subir as escalas de ' + nomeMes(ym) + '.'
           });
         }
       });
