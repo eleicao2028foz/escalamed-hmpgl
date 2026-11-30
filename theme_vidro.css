@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════
-   EscalaMed · v4.19 · Glassy Sidebar V10 — Vidro Azul-Escuro
+   EscalaMed · v4.24 · Glassy Sidebar V10 — Vidro Azul-Escuro
    Carregado DEPOIS de styles.css e theme_foz.css.
    Só a TELA (@media screen): impressão/PDF seguem as regras originais.
    Lógica, IDs e markup funcional do app permanecem os mesmos.
@@ -752,3 +752,122 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
 .fila-pend .pd-horario .pd-tipo{background:#e6ddff;color:#4b2fa8}
 .fila-pend .pd-setor .pd-tipo,.fila-pend .pd-choque .pd-tipo{background:#fcd9e0;color:#9b1c35}
 @media (max-width:700px){.fila-item{grid-template-columns:auto 1fr;}.fila-item .fila-st,.fila-item .btn{grid-column:2}}
+
+/* ── v4.24 portal inicial (BRUNA / DIREÇÃO) ── */
+@media screen{
+body.portal-mode{
+  min-height:100vh;margin:0;overflow:auto;
+  background:var(--ambient);
+}
+body.portal-mode::before{
+  content:"";position:fixed;inset:0;pointer-events:none;z-index:0;
+  background:
+    radial-gradient(760px 520px at 8% 14%, rgba(58,90,146,.55) 0%, transparent 58%),
+    radial-gradient(620px 480px at 92% 88%, rgba(30,58,110,.45) 0%, transparent 54%);
+}
+.login.portal-screen{
+  position:relative;z-index:1;
+  min-height:100vh;width:100%;
+  display:flex;align-items:center;justify-content:center;
+  padding:32px 20px;
+  background:transparent;
+}
+.portal{width:100%;max-width:720px;margin:0 auto;}
+.portal-card{
+  position:relative;
+  padding:48px 40px 40px;
+  border-radius:32px;
+  border:1px solid rgba(255,255,255,.22);
+  background:linear-gradient(180deg,rgba(24,41,70,.58),rgba(18,30,54,.72));
+  -webkit-backdrop-filter:blur(24px) saturate(1.45);
+  backdrop-filter:blur(24px) saturate(1.45);
+  box-shadow:
+    0 28px 64px -18px rgba(8,16,36,.6),
+    0 10px 24px -12px rgba(0,0,0,.22),
+    inset 0 1px 0 rgba(255,255,255,.28),
+    inset 1px 0 0 rgba(255,255,255,.08);
+  text-align:center;color:#e8eef8;
+}
+.portal-card-narrow{max-width:460px;margin:0 auto;}
+.portal-logo{
+  display:inline-flex;align-items:center;gap:10px;
+  font-size:34px;font-weight:900;letter-spacing:-.8px;color:#fff;line-height:1;
+}
+.portal-logo .logo-icon{
+  width:48px;height:48px;border-radius:16px;
+  display:grid;place-items:center;
+  background:linear-gradient(135deg,#3d6cb8,#182946);
+  box-shadow:0 8px 16px -6px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.35);
+  color:#fff;
+}
+.portal-logo .logo-icon svg{width:24px;height:24px}
+.portal-logo .accent{color:var(--brand-accent)}
+.portal-kicker{
+  margin:18px 0 6px;
+  font-size:15px;font-weight:800;letter-spacing:.18em;
+  text-transform:uppercase;color:#9ec0ff;
+}
+.portal-sub{margin:0 auto 28px;max-width:420px;color:#c5d4ea;font-weight:700;font-size:15px;line-height:1.45}
+.portal-h{margin:22px 0 8px;font-size:32px;font-weight:900;letter-spacing:-.6px;color:#fff}
+.portal-note{margin:0 auto 28px;color:#9aa8c2;font-weight:600}
+.portal-btns{
+  display:grid;grid-template-columns:1fr 1fr;gap:18px;
+}
+.portal-btn{
+  appearance:none;cursor:pointer;border:1px solid rgba(255,255,255,.22);
+  min-height:108px;padding:22px 18px;border-radius:22px;
+  font-family:inherit;font-size:26px;font-weight:900;letter-spacing:.08em;
+  color:#fff;line-height:1;
+  transition:transform .15s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease;
+}
+.portal-btn-bruna{
+  background:linear-gradient(180deg,#3d6cb8,#284470);
+  box-shadow:0 14px 28px -12px rgba(40,68,112,.85), inset 0 1px 0 rgba(255,255,255,.28);
+}
+.portal-btn-direcao{
+  background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05));
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.22);
+  color:#e8eef8;
+}
+.portal-btn:hover{
+  transform:translateY(-2px);
+  border-color:rgba(255,255,255,.4);
+}
+.portal-btn-bruna:hover{box-shadow:0 18px 36px -12px rgba(80,130,200,.7), inset 0 1px 0 rgba(255,255,255,.35)}
+.portal-btn-direcao:hover{background:linear-gradient(180deg,rgba(255,255,255,.18),rgba(255,255,255,.08))}
+.portal-btn:focus-visible{outline:2px solid #9ec0ff;outline-offset:3px}
+.portal-back{
+  appearance:none;cursor:pointer;
+  margin-top:4px;padding:12px 22px;border-radius:999px;
+  border:1px solid rgba(255,255,255,.22);
+  background:rgba(255,255,255,.08);color:#e8eef8;
+  font-family:inherit;font-weight:800;font-size:15px;
+}
+.portal-back:hover{background:rgba(255,255,255,.16)}
+.portal-err{margin:18px 0 0;color:#fecaca;font-weight:700}
+.portal-form{text-align:left;margin:0 0 16px}
+.portal-form .field{margin:0 0 14px}
+.portal-form label{display:block;margin:0 0 6px;color:#c5d4ea;font-weight:800;font-size:13px}
+.login.portal-screen .portal-form input{
+  width:100%;box-sizing:border-box;padding:12px 14px;border-radius:14px;
+  border:1px solid rgba(255,255,255,.28);
+  background:#fff;color:#0f172a;caret-color:#0f172a;
+  font-family:inherit;font-size:15px;
+}
+.login.portal-screen .portal-form input:focus{outline:2px solid #9ec0ff;border-color:#9ec0ff}
+.portal-form .hint{color:#9aa8c2}
+.portal-form .btn.primary.full{
+  width:100%;margin-top:6px;min-height:48px;border-radius:14px;
+  background:linear-gradient(180deg,#3d6cb8,#284470);color:#fff;border:0;
+  font-weight:900;font-size:16px;
+}
+@media (max-width:700px){
+  .login.portal-screen{padding:24px 16px;align-items:center}
+  .portal-card{padding:36px 20px 28px;border-radius:26px}
+  .portal-logo{font-size:28px}
+  .portal-logo .logo-icon{width:42px;height:42px;border-radius:14px}
+  .portal-btns{grid-template-columns:1fr;gap:14px}
+  .portal-btn{min-height:92px;font-size:24px;width:100%}
+  .portal-h{font-size:26px}
+}
+}

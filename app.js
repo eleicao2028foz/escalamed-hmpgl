@@ -58,6 +58,7 @@ const S = {
   f: { month: null, sector: '', doctor: '', version: 'vigente', view: 'tabela', onlyChanged: false, origem: '' },
   pg: {}, ponto: { f: { empresa: '', setor: '', medico: '', status: '', soEventos: false, todosMeses: false }, cache: null, showExtras: false },
   tabs: {}, login: { step: 1, matricula: '', found: null, mode: 'medico' },
+  gate: 'portal', gateError: null,
   esc: { month: null, sectorId: '', view: 'home', file: null, preview: null, mapSheet: null, pick: null, conf: null, searchQ: '', todas: false }
 };
 let IDX = {};
@@ -372,13 +373,18 @@ async function boot() {
       const { data } = await S.sb.auth.getSession();
       S.user = data.session?.user || null;
       if (recovery) { S.login.step = 'nova_senha'; S.login.recoveryReal = true; return route(); }
-      await resolveAccess();
+      // v4.24: a tela inicial é o portal (BRUNA / DIREÇÃO). A sessão, se já existir, fica
+      // guardada e o botão BRUNA entra no app sem pedir usuário ou senha.
+      S.gate = portalGate();
+      route();
     } else {
       const sess = demoLoad();
       await demoEnsureHashes();
       const rt = location.hash.match(/redefinir=([a-z0-9]+)/i);
       if (rt) { S.login = { step: 'nova_senha', token: rt[1] }; return route(); }
-      demoSetSession(sess); route();
+      S._demoSess = sess;
+      S.gate = portalGate();
+      route();
     }
   } catch (e) { console.error(e); renderFatal(e.message); }
 }
@@ -400,12 +406,23 @@ async function resolveAccess() {
   route();
 }
 function defaultMonth() { const ms_ = months(); if (!ms_.length) return monthOf(Date.now()); return REAL ? (ms_.includes(monthOf(Date.now())) ? monthOf(Date.now()) : ms_[ms_.length - 1]) : '2026-09'; }
+function portalGate() {
+  const h = (location.hash || '').replace(/^#/, '');
+  if (!h || /^(type=|access_token=|error=|redefinir=|convite=)/.test(h) || h.includes('type=recovery')) return 'portal';
+  if (h === 'direcao') return 'direcao';
+  return 'portal';
+}
 function route() {
   closeModal();
   const k = S.me?.kind;
   if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || (k === 'escalista' && !REAL ? '2026-11' : defaultMonth()); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
   $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden');
-  renderLogin();
+  if (S.login?.step === 'nova_senha' || S.login?.recoveryReal) { document.body.classList.remove('portal-mode'); renderLogin(); return; }
+  if (k === 'pending' || k === 'rejected' || k === 'none') { document.body.classList.remove('portal-mode'); renderLogin(); return; }
+  const gate = S.gate || portalGate();
+  if (gate === 'direcao') return renderDirecao();
+  if (gate === 'bruna-login') return renderBrunaLogin();
+  renderPortal();
 }
 function renderFatal(msg) { $('#login').classList.remove('hidden'); $('#shell').classList.add('hidden'); $('#login').innerHTML = `<div class="login-card"><div class="logo big"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div><h1>Não foi possível iniciar</h1><p class="desc">${esc(msg)}</p><button class="btn primary full" onclick="location.reload()">Tentar novamente</button></div>`; }
 function inviteToken() { const m = location.hash.match(/convite=([a-z0-9-]+)/i); return m ? m[1] : null; }
@@ -710,8 +727,109 @@ function navItems() {
   }
   return [['troca', '⇄', 'Troca de plantão']]; // médico: uma tela só (sem menu)
 }
+
+// ── v4.24 portal inicial (BRUNA / DIREÇÃO) ──
+// O modo real continua exigindo sessão Supabase (RLS). Sem senha no cliente e
+// sem service_role. Se já houver sessão persistida, BRUNA entra direto; se não,
+// aparece o formulário de staff já existente (único jeito de autenticar).
+function renderPortal() {
+  S.gate = 'portal';
+  const err = S.gateError ? `<p class="portal-err">${esc(S.gateError)}</p>` : '';
+  document.body.classList.add('portal-mode');
+  document.body.classList.remove('doctor-mode');
+  $('#login').className = 'login portal-screen';
+  $('#login').innerHTML = `<div class="portal">
+    <div class="portal-card">
+      <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
+      <div class="portal-kicker">HMPGL</div>
+      <p class="portal-sub">Hospital Municipal Padre Germano Lauck · Foz do Iguaçu</p>
+      <div class="portal-btns">
+        <button type="button" class="portal-btn portal-btn-bruna" data-act="openBruna">BRUNA</button>
+        <button type="button" class="portal-btn portal-btn-direcao" data-act="openDirecao">DIREÇÃO</button>
+      </div>
+      ${err}
+    </div>
+  </div>`;
+}
+function renderDirecao() {
+  S.gate = 'direcao';
+  if ((location.hash || '').replace(/^#/, '') !== 'direcao') {
+    history.replaceState(null, '', location.pathname + location.search + '#direcao');
+  }
+  document.body.classList.add('portal-mode');
+  document.body.classList.remove('doctor-mode');
+  $('#login').className = 'login portal-screen';
+  $('#login').innerHTML = `<div class="portal">
+    <div class="portal-card portal-card-narrow">
+      <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
+      <h1 class="portal-h">Direção</h1>
+      <p class="portal-sub">Em construção</p>
+      <p class="portal-note">Este espaço será montado em breve.</p>
+      <button type="button" class="portal-back" data-act="backPortal">Voltar</button>
+    </div>
+  </div>`;
+}
+function renderBrunaLogin() {
+  S.gate = 'bruna-login';
+  const err = S.login?.error ? `<p class="portal-err">${esc(S.login.error)}</p>` : '';
+  document.body.classList.add('portal-mode');
+  document.body.classList.remove('doctor-mode');
+  $('#login').className = 'login portal-screen';
+  $('#login').innerHTML = `<div class="portal">
+    <div class="portal-card portal-card-narrow">
+      <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
+      <h1 class="portal-h">Acesso da Bruna</h1>
+      <p class="portal-sub">Neste navegador ainda não há uma sessão. Entre com o usuário e a senha para abrir o app.</p>
+      <form id="staffForm" class="portal-form">
+        <div class="field"><label for="userIn">Usuário</label><input id="userIn" name="usuario" autocomplete="username" required></div>
+        ${pwFields(false)}
+        ${err}
+        <button class="btn primary full" type="submit">Entrar</button>
+      </form>
+      <button type="button" class="portal-back" data-act="backPortal">Voltar</button>
+    </div>
+  </div>`;
+  const staff = $('#userIn'); if (staff) staff.focus();
+}
+function openDirecao() {
+  S.gateError = null;
+  S.gate = 'direcao';
+  route();
+}
+function backPortal() {
+  S.gateError = null;
+  S.gate = 'portal';
+  S.login = { step: 1, matricula: '', found: null, mode: 'medico' };
+  history.replaceState(null, '', location.pathname + location.search);
+  route();
+}
+async function openBruna() {
+  S.gateError = null;
+  if (REAL) {
+    if (!S.sb) await sbClient();
+    const { data } = await S.sb.auth.getSession();
+    S.user = data.session?.user || null;
+    if (S.user) {
+      S.gate = 'app';
+      history.replaceState(null, '', location.pathname + location.search);
+      return resolveAccess();
+    }
+    // Sem sessão e sem credenciais no app: o formulário de staff é o único caminho seguro.
+    S.login = { ...(S.login || {}), step: 'staff', error: null };
+    S.gate = 'bruna-login';
+    return route();
+  }
+  const bruna = (S.data.accounts || []).find(a => a.user_id === 'u-bruna') || (S.data.accounts || []).find(a => a.role === 'escalista');
+  if (bruna) return demoSignIn(bruna.user_id);
+  S.gateError = 'Não foi possível abrir o acesso da Bruna na demonstração.';
+  S.gate = 'portal';
+  route();
+}
+
 function showShell() {
-  $('#login').classList.add('hidden'); $('#shell').classList.remove('hidden');
+  document.body.classList.remove('portal-mode');
+  $('#login').className = 'login hidden';
+  $('#shell').classList.remove('hidden');
   document.body.classList.toggle('doctor-mode', S.me?.kind === 'doctor');
   render();
 }
@@ -6428,7 +6546,10 @@ document.addEventListener('click', e => {
     printPonto: () => run(printPontoReport), printTrocas: () => run(printTrocasReport), exportVersao: () => run(() => exportVersao(el.dataset.v)), exportEscala: () => run(() => exportVersao(S.f.version)),
     wSubmit: () => run(wizSubmit),
     toggleExtras: () => { S.ponto.showExtras = !S.ponto.showExtras; render(); }, markRead: () => run(A.markRead),
-    logout: () => run(async () => { if (REAL) { S.w = null; await S.sb.auth.signOut(); } else { S.me = null; S.page = null; S.w = null; S.f.month = null; demoSave(); S.login = { step: 1, matricula: '', found: null, mode: 'medico' }; route(); } }),
+    logout: () => run(async () => { if (REAL) { S.w = null; S.gate = 'portal'; await S.sb.auth.signOut(); } else { S.me = null; S.page = null; S.w = null; S.f.month = null; S._demoSess = null; demoSave(); S.login = { step: 1, matricula: '', found: null, mode: 'medico' }; S.gate = 'portal'; history.replaceState(null, '', location.pathname + location.search); route(); } }),
+    openBruna: () => run(openBruna),
+    openDirecao: () => openDirecao(),
+    backPortal: () => backPortal(),
     demoLogin: () => demoSignIn(el.dataset.user), demoReset: () => { if (confirm('Apagar tudo o que foi feito nesta demonstração?')) demoReset(); },
     refreshAccess: () => run(async () => { if (REAL) await resolveAccess(); else { const a = S.data.accounts.find(x => x.user_id === S.me.user_id); if (a) demoSignIn(a.user_id); else { const r = S.data.requests.find(x => x.user_id === S.me.user_id && x.status === 'rejected' && !S.data.requests.some(y => y.user_id === S.me.user_id && y.status === 'pending')); if (r) { S.me = { kind: 'rejected', user_id: S.me.user_id, email: S.me.email, request: r }; } route(); toast(a ? '' : 'Ainda aguardando a coordenação.'); } } }),
     loginBack: () => { S.login.step = +el.dataset.step; if (S.login.step === 1) S.login.found = null; renderLogin(); },
@@ -6512,8 +6633,11 @@ $('#menuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('op
 window.addEventListener('hashchange', () => {
   const rt = !REAL && location.hash.match(/redefinir=([a-z0-9]+)/i);
   if (rt) { S.me = null; S.login = { step: 'nova_senha', token: rt[1] }; demoSave(); return route(); }
-  if (!S.me && inviteToken()) renderLogin();
+  if (!S.me && inviteToken()) { document.body.classList.remove('portal-mode'); return renderLogin(); }
+  if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return;
+  S.gate = portalGate();
+  route();
 });
-window.EscalaMed = { S, A, version: '4.23', filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.24', filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
