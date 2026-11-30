@@ -711,3 +711,44 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
 @media print{
   #hermesPostit,.hermes-postit,#hermesLeitura,.hermes-leitura{display:none!important}
 }
+
+/* ── v4.22 Fila de importação (Hermes organiza) ── */
+.esc-bar .esc-ftypes{margin:0 0 0 auto;align-self:center}
+.fila-envio{display:grid;gap:10px;margin-bottom:6px}
+.fila-passos{display:flex;flex-wrap:wrap;gap:8px}
+.fila-passos span{display:inline-flex;align-items:center;gap:7px;padding:6px 12px 6px 6px;border-radius:99px;background:rgba(255,255,255,.7);border:1px solid #d7e2ee;font-weight:700;font-size:13px;color:#33506b}
+.fila-passos b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:#1f6feb;color:#fff;font-size:12px}
+.fila-ok{border-left:4px solid #1f9d6a;background:#e9f8f1;border-color:#bfe8d8;color:#0d5a43;margin:0}
+.fila-ok b{font-size:15px}
+.fila-drop{padding:22px 18px}
+.fila-drop b{font-size:16px}
+.fila-envio .esc-help{margin:0}
+.fila-h{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 8px;font-size:15px;color:#1c3550}
+.fila-lista{display:grid;gap:8px}
+.fila-item{display:grid;grid-template-columns:auto 1fr auto auto;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.82);border:1px solid #dbe5f0}
+.fila-item[data-st=rascunho_pronto]{border-color:#f0c46b;background:#fffaf0;box-shadow:0 0 0 2px #ffe7b366}
+.fila-item .ft{display:inline-flex;align-items:center;justify-content:center;min-width:44px;height:26px;border-radius:6px;font-size:10px;font-weight:800;color:#fff;background:#5f6368}
+.fila-item .ft.pdf{background:#e53935}.fila-item .ft.xlsx{background:#188038}.fila-item .ft.docx{background:#2b579a}
+.fila-tx{display:grid;min-width:0}
+.fila-tx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#132b44}
+.fila-tx small{color:#5a7189;font-size:12px}
+.fila-tx .fila-det{color:#33506b}
+.fila-st{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;font-weight:800;font-size:12px;white-space:nowrap;border:1px solid transparent}
+.fila-st::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.fila-st.recebido{background:#eef3fa;color:#3d5a80;border-color:#d4e0ef}
+.fila-st.organizando{background:#efeafd;color:#5b3fb5;border-color:#ddd2fa}
+.fila-st.organizando::before{animation:filaPulse 1.2s ease-in-out infinite}
+.fila-st.pronto{background:#fff2d6;color:#8a5300;border-color:#f3d39a}
+.fila-st.salvo{background:#e3f6ec;color:#0d6a52;border-color:#bfe8d8}
+.fila-st.erro{background:#fdecef;color:#a3203a;border-color:#f5c6d0}
+@keyframes filaPulse{50%{opacity:.25}}
+.fila-vazia{margin:4px 2px}
+.fila-home-tag{display:inline-block;margin-top:6px}
+.fila-pend{border:1px solid #f0d6a6;background:#fffaf0;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.fila-pend-h{margin-bottom:6px;color:#4a3410}
+.fila-pend ul{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:168px;overflow:auto}
+.fila-pend li{display:flex;gap:8px;align-items:baseline;font-size:13px;line-height:1.35;color:#3b2a0c}
+.fila-pend .pd-tipo{flex:0 0 auto;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.03em;padding:2px 7px;border-radius:6px;background:#fde7b8;color:#7a4b00}
+.fila-pend .pd-horario .pd-tipo{background:#e6ddff;color:#4b2fa8}
+.fila-pend .pd-setor .pd-tipo,.fila-pend .pd-choque .pd-tipo{background:#fcd9e0;color:#9b1c35}
+@media (max-width:700px){.fila-item{grid-template-columns:auto 1fr;}.fila-item .fila-st,.fila-item .btn{grid-column:2}}

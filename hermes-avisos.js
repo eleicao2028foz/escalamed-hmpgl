@@ -21,6 +21,9 @@
  *        nos próximos 60 dias (campo fim, mesma regra do app).
  *      • contratos-vencidos-sem-vigencia — há contratos já vencidos
  *        ou sem data de vigência (fim vazio).
+ *      • fila-pronta-YYYY-MM — a escala enviada pela fila de importação
+ *        foi organizada pelo Hermes (status rascunho_pronto) e espera
+ *        a Bruna conferir e salvar. Some sozinho quando ela salva.
  * 4. "Resolvido ✓" grava em localStorage a chave
  *    escalamed.hermesAvisosResolvidos, com {id, hash} (hash do texto).
  *    O aviso só reaparece se o texto mudar (ex.: mudou a quantidade de
@@ -192,6 +195,20 @@
         }
       });
     }
+    /* v4.22: fila de importação — escala organizada pelo Hermes esperando conferência */
+    var fila = Array.isArray(data.escalaImportacoes) ? data.escalaImportacoes : [];
+    var prontos = {};
+    fila.forEach(function (x) {
+      if (x && x.status === 'rascunho_pronto' && /^\d{4}-\d{2}$/.test(String(x.mes_ref || ''))) prontos[x.mes_ref] = true;
+    });
+    Object.keys(prontos).sort().forEach(function (ym) {
+      out.push({
+        id: 'fila-pronta-' + ym,
+        tipo: 'dinamico',
+        prioridade: 90,
+        texto: 'Bruna, a escala de ' + nomeMes(ym) + ' que você enviou está organizada. Confira e salve, por favor.'
+      });
+    });
     var ctr = contarContratos(data, now);
     if (ctr) {
       if (ctr.vencendo > 0) {

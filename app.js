@@ -195,6 +195,7 @@ function demoLoad() {
   const brunaAcc = (S.data.accounts || []).find(a => a.user_id === 'u-bruna' || (brunaDoc && a.doctor_id === brunaDoc.id));
   if (brunaAcc) brunaAcc.role = 'escalista';
   evEnsureDemo();
+  S.data.escalaImportacoes = filaDemoLoad();
   reindex();
   try { return sessionStorage.getItem(LS_KEY + '_sessao'); } catch (e) { return null; }
 }
@@ -306,6 +307,7 @@ async function realLoad() {
   S.data.aliasesNomes = S.data.aliasesNomes || {};
   S.data.layoutMaps = S.data.layoutMaps || {};
   S.data.horarioEdits = S.data.horarioEdits || {};
+  if (staff) { try { S.data.escalaImportacoes = await filaFetch(); } catch (e) { S.data.escalaImportacoes = []; console.warn('fila de importação indisponível:', e.message); } }
   if (staff && typeof escLoadHorariosReal === 'function') {
     await escLoadHorariosReal();
   }
@@ -715,6 +717,7 @@ function showShell() {
 }
 function render() {
   if (!S.me || !['master', 'doctor', 'escalista'].includes(S.me.kind)) return route();
+  if (isEscalista()) filaPoll();
   const items = navItems();
   if (!items.some(i => i[0] === S.page)) S.page = items[0][0];
   if (S.me.kind === 'doctor') { // médico: cabeçalho simples (marca, nome, Sair) + tela única de troca
@@ -2372,7 +2375,7 @@ function escPageHome() {
         ${warns.length ? `<span class="tag orange">${warns.length} aviso(s) para conferir</span>` : ''}
       </div>
       <div class="esc-actions">
-        <button class="esc-big primary" data-act="escGoImport"><b>Importar de um arquivo</b><small>PDF, Excel, Word ou CSV. Tem modelo pronto, no formato de cada setor. Você confere os nomes antes de usar.</small>${typeof escFileTypeIcons === 'function' ? escFileTypeIcons() : ''}</button>
+        <button class="esc-big primary" data-act="escGoImport"><b>Importar de um arquivo</b><small>PDF, Excel, Word ou CSV, do jeito que veio. O Hermes organiza e te avisa pra conferir e salvar.</small>${(() => { const n = (S.data.escalaImportacoes || []).filter(x => x.status === 'rascunho_pronto').length; return n ? `<span class="tag orange fila-home-tag">${plural(n, 'escala pronta', 'escalas prontas')} pra conferir</span>` : ''; })()}${typeof escFileTypeIcons === 'function' ? escFileTypeIcons() : ''}</button>
         <button class="esc-big" data-act="escCopyPrev" ${escShiftsOf(escPrevYm(ym)).length ? '' : 'disabled'} title="${esc(escShiftsOf(escPrevYm(ym)).length ? ESC_COPY_HINT : 'Ainda não há escala de ' + escMonthShort(escPrevYm(ym)) + ' para copiar.')}"><b>Começar pela escala do mês passado</b><small>${escShiftsOf(escPrevYm(ym)).length ? ESC_COPY_HINT : 'Ainda não há escala de ' + esc(escMonthShort(escPrevYm(ym))) + ' para copiar.'}</small></button>
         <button class="esc-big" data-act="escGoGrid"><b>Mostrar escalas</b><small>Grade do mês: toque na célula e escolha o médico.</small></button>
       </div>
@@ -2388,15 +2391,20 @@ function escPageHome() {
 
 function escPageImport() {
   const ym = escYm(), prev = S.esc.preview;
-  return header('Importar de um arquivo', `Mês: ${esc(fmtMonth(ym))}. Depois da importação você confere os nomes e pode ajustar na tela.`, `<button class="btn" data-act="escHome">‹ Voltar</button> ${escMonthSelect()}`) + `
-    <div class="esc-bar">
-      <button class="btn primary" data-act="escBaixarModelo">Baixar modelo por setor</button>
-      <button class="btn" data-act="escBaixarModeloPadrao">Baixar modelo padrão</button>
-      <label class="btn">${prev ? 'Trocar arquivo' : 'Escolher arquivo'}<input type="file" accept=".xlsx,.xls,.csv,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv" data-act="escFile" hidden></label>
-    </div>
-    ${typeof escFileTypeIcons === 'function' ? escFileTypeIcons() : ''}<p class="esc-help">Aceita <b>Excel (.xlsx/.xls)</b>, <b>CSV</b>, <b>Word (.docx)</b> com tabelas e <b>PDF de texto</b>. PDF escaneado (imagem) não é lido com segurança — use o modelo Excel. O <b>modelo padrão</b> (recomendado) é uma grade vertical, um dia por linha, até 6 horários, no formato Nome — matrícula. O outro modelo traz uma aba no jeito de cada setor. Toda importação passa pela conferência (verde / amarelo / vermelho) antes de entrar na escala.</p>
+  if (prev) {
+    return header(prev.filaId ? 'Conferir escala organizada' : 'Importar de um arquivo', `Mês: ${esc(fmtMonth(ym))}. Confira os nomes marcados, corrija se quiser e toque em “Usar esta escala”. Depois é só Salvar.`, `<button class="btn" data-act="escHome">‹ Voltar</button>`) + `
+    ${filaPendHtml(prev)}
     ${S.esc.importNote ? `<div class="callout warn">${esc(S.esc.importNote)}</div>` : ''}
-    ${!prev ? `<div class="esc-drop" id="escDrop"><b>Solte o arquivo aqui</b>ou toque em “Escolher arquivo”. Aceita PDF, Excel, Word e CSV.</div>` : escPreviewHtml(prev)}
+    ${escPreviewHtml(prev)}`;
+  }
+  return header('Importar de um arquivo', `Escolha o mês e envie o arquivo. O Hermes organiza e te avisa quando estiver pronto pra conferir.`, `<button class="btn" data-act="escHome">‹ Voltar</button> ${escMonthSelect()}`) + `
+    <div class="esc-bar">
+      <label class="btn primary${S.esc.filaEnviando ? ' disabled' : ''}">Enviar arquivo<input type="file" accept=".xlsx,.xls,.csv,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv" data-act="escFilaFile" hidden ${S.esc.filaEnviando ? 'disabled' : ''}></label>
+      <button class="btn" data-act="escBaixarModeloPadrao">Baixar modelo padrão</button>
+      <button class="btn" data-act="escBaixarModelo">Modelo por setor</button>
+      ${typeof escFileTypeIcons === 'function' ? escFileTypeIcons() : ''}
+    </div>
+    ${filaEnvioHtml()}
   `;
 }
 function escPreviewHtml(prev) {
@@ -2908,6 +2916,7 @@ const EscAct = {
     const secs = new Set(prev.groups.map(g => g.setorId));
     S.data.importNotes = (S.data.importNotes || []).filter(n => !(n.month === ym && secs.has(n.setorId))).concat(notes);
     if (!REAL) demoSave();
+    if (prev.filaId) { S.esc.filaSalvar = { id: prev.filaId, ym }; }
     S.esc.view = 'grid';
     S.esc.preview = null;
     toast(notes.length ? `Escala trazida (ainda não salva). ${notes.length} nome(s) ficaram de fora — confira.` : 'Escala trazida. Confira e toque em Salvar.');
@@ -3044,7 +3053,7 @@ async function escSalvar() {
   const warns = escWarnings(ym);
   const st = escMonthStatus(ym);
   if (!escSchedules(ym).length) { toast('Não há escala para salvar neste mês.', true); return; }
-  if (st.k === 'published' && !hadHora) { toast('Escala salva. Os médicos já veem esta versão.'); return; }
+  if (st.k === 'published' && !hadHora) { if (S.esc.filaSalvar && S.esc.filaSalvar.ym === ym) { const fid = S.esc.filaSalvar.id; S.esc.filaSalvar = null; await filaMarcarSalvo(fid); } toast('Escala salva. Os médicos já veem esta versão.'); return; }
   if (warns.length && !confirm(`A escala de ${fmtMonth(ym)} ainda tem ${warns.length} aviso(s). Salvar mesmo assim?\n\nDepois de salva, os médicos passam a ver esta escala (e ela entra no cruzamento com o ponto).`)) return;
   if (REAL) await rpc('publish_month', { p_month: ym });
   else {
@@ -3053,6 +3062,7 @@ async function escSalvar() {
     demoSave();
   }
   audit('SCHEDULE_PUBLISHED', 'Escala salva — mês ' + ym);
+  if (S.esc.filaSalvar && S.esc.filaSalvar.ym === ym) { const fid = S.esc.filaSalvar.id; S.esc.filaSalvar = null; await filaMarcarSalvo(fid); }
   toast('Escala salva. Os médicos já podem vê-la.');
   render();
 }
@@ -3267,6 +3277,166 @@ async function escReadFile(file) {
   render();
 }
 
+// ── v4.22 Fila de importação: o arquivo vai para o Hermes organizar (bucket privado + escala_importacoes) ──
+// A Bruna escolhe o mês e envia. O robô (processar_fila.py, no computador do bot) organiza e devolve um
+// rascunho com pendências; aqui ela confere na mesma tela de conferência de sempre e salva como hoje.
+const FILA_BUCKET = 'escala-importacoes';
+const FILA_LS = 'escalamed_fila_demo_v1';
+const FILA_TIPOS = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv' };
+const FILA_STATUS = {
+  recebido: ['Recebido', 'Na fila do Hermes', 'fila-st recebido'],
+  organizando: ['Organizando…', 'O Hermes está organizando', 'fila-st organizando'],
+  rascunho_pronto: ['Pronto para conferir', 'Confira e salve', 'fila-st pronto'],
+  salvo: ['Salvo', 'Conferido e salvo', 'fila-st salvo'],
+  erro: ['Precisa de ajuda', 'O Hermes não conseguiu ler', 'fila-st erro']
+};
+function filaDemoLoad() { try { return JSON.parse(localStorage.getItem(FILA_LS) || '[]') || []; } catch (e) { return []; } }
+function filaDemoSave(list) { try { localStorage.setItem(FILA_LS, JSON.stringify(list)); } catch (e) { toast('Sem espaço no navegador para a fila de demonstração.', true); } }
+async function filaFetch() {
+  if (!REAL) return filaDemoLoad().sort((a, b) => String(b.enviado_em).localeCompare(String(a.enviado_em)));
+  const { data, error } = await S.sb.from('escala_importacoes').select('id,mes_ref,nome_original,tipo,tamanho,enviado_em,status,observacoes,rascunho,pendencias,processado_em,salvo_em').order('enviado_em', { ascending: false }).limit(40);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+async function filaRecarregar(silencioso) {
+  if (!S.data || !isEscalista()) return;
+  try {
+    const antes = JSON.stringify((S.data.escalaImportacoes || []).map(x => x.id + x.status));
+    S.data.escalaImportacoes = await filaFetch();
+    const depois = JSON.stringify(S.data.escalaImportacoes.map(x => x.id + x.status));
+    if (antes !== depois && S.page === 'montar' && S.esc.view === 'import' && !S.esc.preview && !document.querySelector('.modal')) render();
+    if (window.HermesAvisosFonte && window.HermesAvisosFonte.refresh) window.HermesAvisosFonte.refresh();
+  } catch (e) { if (!silencioso) toast('Não consegui atualizar a fila: ' + e.message, true); else console.warn('fila:', e.message); }
+}
+let filaTimer = 0;
+function filaPoll() { if (filaTimer) return; filaTimer = setInterval(() => { if (document.visibilityState !== 'hidden') filaRecarregar(true); }, REAL ? 120000 : 5000); }
+function filaExt(name) { return (String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/) || [])[1] || ''; }
+async function filaEnviar(file) {
+  if (!file) return;
+  if (!isEscalista()) { toast('Só quem monta a escala pode enviar arquivos.', true); return; }
+  const ext = filaExt(file.name);
+  if (ext === 'doc') { toast('O .doc antigo não é aceito. Salve como .docx, Excel ou PDF.', true); return; }
+  if (!FILA_TIPOS[ext]) { toast('Envie PDF, Excel (.xlsx/.xls), Word (.docx) ou CSV.', true); return; }
+  if (file.size > 20 * 1024 * 1024) { toast('Arquivo grande demais (máximo 20 MB).', true); return; }
+  if (!file.size) { toast('O arquivo está vazio.', true); return; }
+  const ym = escYm();
+  const nome = String(file.name || 'escala.' + ext).replace(/[\u0000-\u001f]/g, '').slice(0, 180);
+  S.esc.filaEnviando = true; render();
+  try {
+    if (REAL) {
+      const path = `${ym}/${(crypto.randomUUID ? crypto.randomUUID() : rid('arq'))}.${ext}`;
+      const up = await S.sb.storage.from(FILA_BUCKET).upload(path, file, { contentType: file.type || FILA_TIPOS[ext], upsert: false });
+      if (up.error) throw new Error(up.error.message);
+      const { error } = await S.sb.from('escala_importacoes').insert({ mes_ref: ym, arquivo_path: path, nome_original: nome, tipo: ext, tamanho: file.size, enviado_por: S.user.id });
+      if (error) throw new Error(error.message);
+    } else {
+      const list = filaDemoLoad();
+      const id = rid('fila');
+      const b64 = file.size < 3e6 ? await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = ko; r.readAsDataURL(file); }) : '';
+      list.push({ id, mes_ref: ym, nome_original: nome, tipo: ext, tamanho: file.size, enviado_em: new Date().toISOString(), status: 'recebido', observacoes: null, rascunho: null, pendencias: null, _arquivo_b64: b64 });
+      filaDemoSave(list);
+    }
+    S.esc.filaMsg = { ym, nome, em: Date.now() };
+    await filaRecarregar(true);
+  } catch (e) {
+    console.error(e);
+    toast('Não consegui enviar o arquivo: ' + e.message, true);
+  } finally { S.esc.filaEnviando = false; render(); }
+}
+function filaFmtQuando(t) { const n = validMs(t); if (n == null) return '—'; return fmtDs(n) + ' ' + fmtH(n); }
+function filaListaHtml() {
+  const list = (S.data.escalaImportacoes || []).slice(0, 12);
+  if (!list.length) return `<p class="muted fila-vazia">Nenhum arquivo enviado ainda.</p>`;
+  return `<div class="fila-lista" role="list">${list.map(x => {
+    const st = FILA_STATUS[x.status] || [x.status, '', 'fila-st'];
+    const pend = Array.isArray(x.pendencias) ? x.pendencias.length : 0;
+    const nPl = x.rascunho && Array.isArray(x.rascunho.linhas) ? x.rascunho.linhas.length : 0;
+    const det = x.status === 'rascunho_pronto' ? `${nPl.toLocaleString('pt-BR')} plantões · ${pend ? plural(pend, 'pendência', 'pendências') + ' para conferir' : 'sem pendências'}`
+      : x.status === 'salvo' ? 'Conferido e salvo' + (x.salvo_em ? ' em ' + filaFmtQuando(x.salvo_em) : '')
+      : x.status === 'erro' ? (x.observacoes || 'O Hermes não conseguiu ler este arquivo. Mande de novo ou use o modelo.')
+      : st[1];
+    const ft = (x.tipo || filaExt(x.nome_original) || '').toUpperCase();
+    return `<div class="fila-item" role="listitem" data-st="${esc(x.status)}">
+      <span class="ft ${esc((x.tipo || '').replace('xls', 'xlsx'))}">${esc(ft)}</span>
+      <div class="fila-tx"><b title="${esc(x.nome_original)}">${esc(x.nome_original)}</b><small>${esc(fmtMonth(x.mes_ref))} · enviado ${esc(filaFmtQuando(x.enviado_em))}</small><small class="fila-det">${esc(det)}</small></div>
+      <span class="${esc(st[2])}">${esc(st[0])}</span>
+      ${x.status === 'rascunho_pronto' ? `<button class="btn primary small" data-act="escFilaAbrir" data-id="${esc(x.id)}">Conferir</button>` : ''}
+    </div>`;
+  }).join('')}</div>`;
+}
+function filaEnvioHtml() {
+  const ym = escYm(), msg = S.esc.filaMsg;
+  const ok = msg && Date.now() - msg.em < 10 * 60e3;
+  return `
+    <div class="fila-envio">
+      <div class="fila-passos"><span><b>1</b> Escolha o mês</span><span><b>2</b> Envie o arquivo</span><span><b>3</b> O Hermes organiza</span><span><b>4</b> Você confere e salva</span></div>
+      ${ok ? `<div class="callout info fila-ok" role="status"><b>Recebido!</b> O Hermes vai organizar e te avisa quando estiver pronto pra conferir.<div class="muted small">${esc(msg.nome)} · ${esc(fmtMonth(msg.ym))}</div></div>` : ''}
+      <div class="esc-drop fila-drop" id="escDrop">${S.esc.filaEnviando ? '<b>Enviando…</b>Aguarde um instante.' : `<b>Solte o arquivo da escala de ${esc(fmtMonth(ym))} aqui</b>ou toque em “Enviar arquivo”. PDF, Excel, Word ou CSV, do jeito que veio.`}</div>
+      <p class="esc-help">Pode mandar fora do padrão: o Hermes acerta setores, nomes e horários. O que ele não tiver certeza volta marcado para você conferir. O arquivo original fica guardado só no armazenamento privado do EscalaMed.</p>
+    </div>
+    <h3 class="fila-h">Arquivos enviados <button class="btn small" data-act="escFilaRefresh" title="Atualizar">Atualizar</button></h3>
+    ${filaListaHtml()}`;
+}
+function filaPendHtml(prev) {
+  const pend = prev.pendencias || [];
+  if (!prev.filaId) return '';
+  const TIP = { nome: 'Nome', horario: 'Horário', setor: 'Setor', choque: 'Mesmo horário', dia: 'Data', outro: 'Aviso' };
+  const dias = d => (d && d.length ? (d.length > 6 ? 'dias ' + d.slice(0, 6).join(', ') + '…' : (d.length === 1 ? 'dia ' : 'dias ') + d.join(', ')) : '');
+  return `<div class="fila-pend">
+    <div class="fila-pend-h"><b>Organizado pelo Hermes</b> · ${esc(prev.fileName || '')} · ${esc(fmtMonth(escYm()))}${pend.length ? ` · <span class="tag orange">${plural(pend.length, 'pendência', 'pendências')}</span>` : ' · <span class="tag green">sem pendências</span>'}</div>
+    ${pend.length ? `<ul>${pend.slice(0, 40).map(p => `<li class="pd-${esc(p.tipo)}"><span class="pd-tipo">${esc(TIP[p.tipo] || 'Aviso')}</span><span>${esc(p.texto)}${p.setor_nome || (p.dias && p.dias.length) ? ` <span class="muted">— ${esc([p.setor_nome, dias(p.dias)].filter(Boolean).join(' · '))}</span>` : ''}</span></li>`).join('')}</ul>${pend.length > 40 ? `<p class="muted small">…e mais ${pend.length - 40}.</p>` : ''}` : ''}
+  </div>`;
+}
+function filaPreview(x) {
+  const r = x.rascunho || {}, linhas = Array.isArray(r.linhas) ? r.linhas : [];
+  const ym = x.mes_ref;
+  S.esc.month = ym; S.f.month = ym;
+  const items = [];
+  linhas.forEach(l => {
+    const dia = +l.dia; if (!dia || !l.inicio || !l.fim) return;
+    const local = String(l.local || '');
+    const extra = String(l.rotulo || '').split(' · ').slice(1).join(' · ');
+    const nome = { '07:00-13:00': 'Manhã', '13:00-19:00': 'Tarde', '19:00-07:00': 'Noite', '07:00-19:00': 'Diurno', '07:00-07:00': '24 horas' }[l.inicio + '-' + l.fim] || (l.tipo === 'Sobreaviso' ? 'Sobreaviso' : 'Plantão');
+    const turno = { key: l.inicio + '-' + l.fim + (local ? '·' + local : ''), label: extra || (local ? local : nome), start: l.inicio, end: l.fim, type: l.tipo === 'Sobreaviso' ? 'Sobreaviso' : 'Plantão', local };
+    const sec = l.setor_id ? IDX.sec.get(l.setor_id) : null;
+    escCellItems(ym, dia, l.nome, turno, sec ? sec.id : undefined).forEach(it => {
+      if (l.status === 'ok' && l.doctor_id && IDX.doc.has(l.doctor_id) && it.kind !== 'exact') { it.doctorId = l.doctor_id; it.kind = 'exact'; it.via = 'hermes'; }
+      if (l.status !== 'ok' && it.kind === 'exact' && it.via !== 'alias') { it.kind = 'similar'; } // pendência do Hermes continua amarela até a Bruna confirmar
+      items.push({ ...it, setorId: sec ? sec.id : null, setorNome: sec ? sec.name : (l.setor_nome || 'Sem setor') });
+    });
+  });
+  const groups = escGroupPreview(items);
+  return { groups, fileName: x.nome_original, filaId: x.id, pendencias: Array.isArray(x.pendencias) ? x.pendencias : [] };
+}
+async function filaAbrir(id) {
+  let x = (S.data.escalaImportacoes || []).find(e => e.id === id);
+  if (!x) { await filaRecarregar(true); x = (S.data.escalaImportacoes || []).find(e => e.id === id); }
+  if (!x || x.status !== 'rascunho_pronto') { toast('Este rascunho não está mais disponível.', true); return; }
+  await ensureMonth(x.mes_ref);
+  const prev = filaPreview(x);
+  if (!prev.groups.length) { toast('O rascunho veio vazio. Peça para o Hermes organizar de novo.', true); return; }
+  S.esc.preview = prev; S.esc.mapSheet = null; S.esc.view = 'import'; S.esc.importNote = '';
+  S.esc.sectorId = prev.groups[0]?.setorId || prev.groups[0]?.setorNome || '';
+  render();
+}
+async function filaMarcarSalvo(id) {
+  try {
+    if (REAL) {
+      const { error } = await S.sb.from('escala_importacoes').update({ status: 'salvo', salvo_em: new Date().toISOString() }).eq('id', id);
+      if (error) throw new Error(error.message);
+    } else {
+      const list = filaDemoLoad(); const x = list.find(e => e.id === id);
+      if (x) { x.status = 'salvo'; x.salvo_em = new Date().toISOString(); filaDemoSave(list); }
+    }
+    await filaRecarregar(true);
+  } catch (e) { console.warn('fila salvo:', e.message); }
+}
+if (typeof EscAct !== 'undefined') Object.assign(EscAct, {
+  escFilaFile: el => { const f = el.files && el.files[0]; el.value = ''; return filaEnviar(f); },
+  escFilaAbrir: el => filaAbrir(el.dataset.id),
+  escFilaRefresh: () => filaRecarregar(false).then(() => render())
+});
+
 // soltar arquivo
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files') && S.page === 'montar') { e.preventDefault(); $('#escDrop')?.classList.add('over'); } });
 document.addEventListener('dragleave', e => { if (e.target.id === 'escDrop') e.target.classList.remove('over'); });
@@ -3274,7 +3444,7 @@ document.addEventListener('drop', e => {
   if (S.page !== 'montar' || S.esc.view !== 'import') return;
   const f = e.dataTransfer?.files?.[0]; if (!f) return;
   e.preventDefault();
-  run(() => escReadFile(f));
+  run(() => (S.esc.preview ? toast('Termine ou cancele a conferência antes de enviar outro arquivo.', true) : filaEnviar(f)));
 });
 // ── Habilitações, modelo padrão HMPGL_v1, repetir médico na grade ──
 
@@ -6344,6 +6514,6 @@ window.addEventListener('hashchange', () => {
   if (rt) { S.me = null; S.login = { step: 'nova_senha', token: rt[1] }; demoSave(); return route(); }
   if (!S.me && inviteToken()) renderLogin();
 });
-window.EscalaMed = { S, A, version: '4.21', trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.22', filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
