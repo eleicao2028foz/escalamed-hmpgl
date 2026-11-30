@@ -1,14 +1,18 @@
-/* Hermes 3D — robô compacto procedural (Three.js). Sem modelo externo, sem rede, sem chaves.
+/* Hermes 3D — modelo GLB rigado (HermesBody) com tela NOVA no osso Head e rosto turquesa em canvas.
+   Fallback procedural se o GLB não carregar. Sem rede além dos arquivos locais, sem chaves.
    API: HermesAvatar.create(container, {view:'bust'|'full'}) -> { setState, setLevel, setReading, wave, setView, dispose }
         HermesAvatar.attachToSite() liga o avatar ao #hermesVisor do EscalaMed (lê data-state, --mouth e data-lendo). */
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, MeshPhysicalMaterial, MeshStandardMaterial,
-  MeshBasicMaterial, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
-  ExtrudeGeometry, Shape, CanvasTexture, SRGBColorSpace, HemisphereLight, DirectionalLight,
-  PMREMGenerator, ACESFilmicToneMapping, Vector3, Quaternion, Euler, Matrix4, Box3, MathUtils, AdditiveBlending, Path
+  MeshBasicMaterial, DoubleSide, SphereGeometry, CylinderGeometry, CapsuleGeometry, TorusGeometry, PlaneGeometry,
+  ExtrudeGeometry, Shape, ShapeGeometry, CanvasTexture, SRGBColorSpace, HemisphereLight, DirectionalLight,
+  PMREMGenerator, ACESFilmicToneMapping, Vector3, Quaternion, Euler, Matrix4, Box3, MathUtils, AdditiveBlending, Path,
+  AnimationMixer, LoopOnce, LoopRepeat, ClampToEdgeWrapping
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 
 const CYAN = 0x4ff2dc;
 const CYAN_CSS = '#63f5e0';
@@ -32,14 +36,16 @@ function roundedRect(w, h, r) {
 }
 
 /* ── Rosto na tela (canvas 2D) ─────────────────────────────────────────── */
-function createFace() {
+function createFace(faceOpts) {
   const W = 512, H = 352;
+  const bg = (faceOpts && Object.prototype.hasOwnProperty.call(faceOpts, 'bg')) ? faceOpts.bg : '#05070a';
   const canvas = document.createElement('canvas');
   canvas.width = W; canvas.height = H;
   const g = canvas.getContext('2d');
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   tex.anisotropy = 2;
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
   let last = '';
 
   function pill(cx, cy, w, h) {
@@ -61,7 +67,11 @@ function createFace() {
     if (key === last) return;
     last = key;
     g.clearRect(0, 0, W, H);
+    if (bg) { g.fillStyle = bg; g.fillRect(0, 0, W, H); }
     g.save();
+    // margem interna: o rosto fica centralizado, sem cortar no quadro do visor
+    g.translate(W * 0.06, H * 0.07);
+    g.scale(0.88, 0.86);
     g.strokeStyle = CYAN_CSS; g.fillStyle = CYAN_CSS;
     g.shadowColor = 'rgba(70,245,220,.95)'; g.shadowBlur = 22;
     g.lineCap = 'round'; g.lineJoin = 'round';
@@ -151,8 +161,10 @@ function createFace() {
       }
     }
     g.restore();
-    // linhas de varredura bem leves (combina com o visor antigo)
-    g.save(); g.globalCompositeOperation = 'destination-out'; g.fillStyle = 'rgba(0,0,0,.22)';
+    // linhas de varredura leves, SEM furar o alpha (senão o rosto assado aparece por baixo)
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(0,0,0,.20)';
     for (let y = 0; y < H; y += 5) g.fillRect(0, y, W, 2);
     g.restore();
     tex.needsUpdate = true;
@@ -530,6 +542,327 @@ function solveLeg(Lg, T, yaw, heel, tap) {
   if (tap) { _qt.setFromAxisAngle(V_X, -tap); Lg.foot.quaternion.multiply(_qt); }
 }
 
+
+function defaultAssetBase() {
+  try {
+    const scripts = document.getElementsByTagName('script');
+    for (let i = scripts.length - 1; i >= 0; i--) {
+      const src = scripts[i].getAttribute('src') || '';
+      if (src.indexOf('hermes-avatar.js') !== -1) {
+        const abs = new URL(src, document.baseURI);
+        return abs.href.replace(/[^/]+$/, '') + 'tools/hermes-avatar/';
+      }
+    }
+  } catch (e) { /* ignore */ }
+  try { return new URL('tools/hermes-avatar/', document.baseURI).href; } catch (e2) { return 'tools/hermes-avatar/'; }
+}
+
+let _dracoLoader = null;
+function getDracoLoader(decoderPath) {
+  if (!_dracoLoader) {
+    _dracoLoader = new DRACOLoader();
+    _dracoLoader.setDecoderPath(decoderPath);
+    _dracoLoader.preload();
+  }
+  return _dracoLoader;
+}
+
+function findGlbVisorParts(root) {
+  let head = null, body = null, oldScreen = null;
+  root.traverse((o) => {
+    if (o.isBone && o.name === 'Head') head = o;
+    if (!o.isMesh) return;
+    if (o.name === 'HermesBody') body = o;
+    const ex = o.userData || {};
+    if (o.name === 'FaceScreen' || ex.isFaceScreen || (o.material && o.material.name === 'FaceScreen')) oldScreen = o;
+  });
+  return { head, body, oldScreen };
+}
+
+function visorFrameInHead(oldScreen, head) {
+  oldScreen.updateMatrixWorld(true);
+  head.updateMatrixWorld(true);
+  const pos = oldScreen.geometry.attributes.position;
+  const nrm = oldScreen.geometry.attributes.normal;
+  const headInv = new Matrix4().copy(head.matrixWorld).invert();
+  const box = new Box3();
+  const v = new Vector3();
+  const n = new Vector3();
+  const accN = new Vector3();
+  const count = pos.count;
+  const step = Math.max(1, Math.floor(count / 1500));
+  for (let i = 0; i < count; i += step) {
+    v.fromBufferAttribute(pos, i);
+    if (typeof oldScreen.applyBoneTransform === 'function') oldScreen.applyBoneTransform(i, v);
+    v.applyMatrix4(oldScreen.matrixWorld);
+    v.applyMatrix4(headInv);
+    box.expandByPoint(v);
+    if (nrm) {
+      n.fromBufferAttribute(nrm, i);
+      n.transformDirection(oldScreen.matrixWorld).transformDirection(headInv);
+      accN.add(n);
+    }
+  }
+  let fwd = accN.lengthSq() > 1e-6 ? accN.normalize() : new Vector3(0, 0, 1);
+  const size = box.getSize(new Vector3());
+  // eixo mais curto do bbox = profundidade do visor; alinha o sentido com a normal média
+  const ax = new Vector3(1, 0, 0), ay = new Vector3(0, 1, 0), az = new Vector3(0, 0, 1);
+  let depthAx = az;
+  if (size.x <= size.y && size.x <= size.z) depthAx = ax;
+  else if (size.y <= size.x && size.y <= size.z) depthAx = ay;
+  if (fwd.dot(depthAx) < 0) depthAx.multiplyScalar(-1);
+  if (Math.abs(fwd.dot(depthAx)) > 0.4) fwd.copy(depthAx);
+  const upGuess = new Vector3(0, 1, 0);
+  if (Math.abs(fwd.dot(upGuess)) > 0.85) upGuess.set(1, 0, 0);
+  const right = new Vector3().crossVectors(upGuess, fwd).normalize();
+  const up = new Vector3().crossVectors(fwd, right).normalize();
+  return { box, fwd, right, up, size };
+}
+
+function coverOldVisorOnBody(body, head, frame) {
+  if (!body || !head || !body.material) return;
+  const mats = Array.isArray(body.material) ? body.material : [body.material];
+  const { box, fwd, right, up } = frame;
+  const c = box.getCenter(new Vector3());
+  const corners = [
+    new Vector3(box.min.x, box.min.y, box.min.z), new Vector3(box.min.x, box.min.y, box.max.z),
+    new Vector3(box.min.x, box.max.y, box.min.z), new Vector3(box.min.x, box.max.y, box.max.z),
+    new Vector3(box.max.x, box.min.y, box.min.z), new Vector3(box.max.x, box.min.y, box.max.z),
+    new Vector3(box.max.x, box.max.y, box.min.z), new Vector3(box.max.x, box.max.y, box.max.z)
+  ];
+  let rmin = 1e9, rmax = -1e9, umin = 1e9, umax = -1e9, fmin = 1e9, fmax = -1e9;
+  for (let i = 0; i < corners.length; i++) {
+    const p = corners[i];
+    const pr = p.dot(right), pu = p.dot(up), pf = p.dot(fwd);
+    if (pr < rmin) rmin = pr; if (pr > rmax) rmax = pr;
+    if (pu < umin) umin = pu; if (pu > umax) umax = pu;
+    if (pf < fmin) fmin = pf; if (pf > fmax) fmax = pf;
+  }
+  // encolhe largura/altura para não comer a moldura branca; expande a profundidade p/ cobrir restos 3D
+  const shrink = 0.06;
+  const localCenter = new Vector3()
+    .addScaledVector(right, (rmin + rmax) * 0.5)
+    .addScaledVector(up, (umin + umax) * 0.5)
+    .addScaledVector(fwd, (fmin + fmax) * 0.5);
+  const half = new Vector3(
+    (rmax - rmin) * 0.5 * (1 - shrink),
+    (umax - umin) * 0.5 * (1 - shrink),
+    (fmax - fmin) * 0.5 + 0.03
+  );
+
+  mats.forEach((mat) => {
+    if (!mat || mat.userData._visorCover) return;
+    mat.userData._visorCover = true;
+    mat.customProgramCacheKey = () => 'hermes-visor-cover-v1';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uVisorCen = { value: new Vector3() };
+      shader.uniforms.uVisorR = { value: new Vector3() };
+      shader.uniforms.uVisorU = { value: new Vector3() };
+      shader.uniforms.uVisorF = { value: new Vector3() };
+      shader.uniforms.uVisorHalf = { value: half.clone() };
+      mat.userData.visorUniforms = shader.uniforms;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHermesWorldPos;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\n\tvHermesWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHermesWorldPos;\nuniform vec3 uVisorCen;\nuniform vec3 uVisorR;\nuniform vec3 uVisorU;\nuniform vec3 uVisorF;\nuniform vec3 uVisorHalf;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+	{
+		vec3 lp = vHermesWorldPos - uVisorCen;
+		if (abs(dot(lp, uVisorR)) < uVisorHalf.x && abs(dot(lp, uVisorU)) < uVisorHalf.y && abs(dot(lp, uVisorF)) < uVisorHalf.z) {
+			diffuseColor.rgb = vec3(0.02, 0.027, 0.039);
+		}
+	}`);
+    };
+    mat.needsUpdate = true;
+  });
+
+  const prev = body.onBeforeRender;
+  body.onBeforeRender = function () {
+    if (typeof prev === 'function') prev.apply(this, arguments);
+    const u = (body.material && (Array.isArray(body.material) ? body.material[0] : body.material).userData || {}).visorUniforms;
+    if (!u || !u.uVisorCen) return;
+    head.updateMatrixWorld(true);
+    const mw = head.matrixWorld;
+    u.uVisorCen.value.copy(localCenter).applyMatrix4(mw);
+    u.uVisorR.value.copy(right).transformDirection(mw);
+    u.uVisorU.value.copy(up).transformDirection(mw);
+    u.uVisorF.value.copy(fwd).transformDirection(mw);
+  };
+}
+
+function makeRoundedFaceGeo(w, h, corner) {
+  const hw = w / 2, hh = h / 2;
+  const r = Math.min(corner, hw * 0.9, hh * 0.9);
+  const s = new Shape();
+  s.moveTo(-hw + r, -hh);
+  s.lineTo(hw - r, -hh);
+  s.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  s.lineTo(hw, hh - r);
+  s.quadraticCurveTo(hw, hh, hw - r, hh);
+  s.lineTo(-hw + r, hh);
+  s.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  s.lineTo(-hw, -hh + r);
+  s.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+  const geo = new ShapeGeometry(s, 24);
+  // ShapeGeometry usa x,y crus como UV; remapear para 0..1.
+  const uv = geo.attributes.uv;
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    uv.setXY(i, pos.getX(i) / w + 0.5, pos.getY(i) / h + 0.5);
+  }
+  uv.needsUpdate = true;
+  // Leve curva cilíndrica, abaulamento em +Z (em direção à câmera após o quaternion).
+  const R = Math.max(w * 1.7, 0.5);
+  const zEdge = Math.sqrt(Math.max(1e-8, R * R - hw * hw));
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    pos.setZ(i, Math.sqrt(Math.max(0, R * R - x * x)) - zEdge);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeFacePlate(tex, width, height) {
+  const w = Math.max(0.08, width);
+  const h = Math.max(0.06, height);
+  const geo = makeRoundedFaceGeo(w, h, Math.min(w, h) * 0.34);
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+  const mat = new MeshBasicMaterial({
+    map: tex,
+    color: 0xffffff,
+    transparent: false,
+    opacity: 1,
+    toneMapped: false,
+    depthWrite: true,
+    depthTest: true,
+    side: DoubleSide,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.name = 'HermesFaceScreen';
+  mesh.renderOrder = 5;
+  mesh.frustumCulled = false;
+  mesh.userData.isFacePlate = true;
+
+  // Fundo maior e mais recuado: preenche a cavidade do visor (sem o azul da página)
+  // e permanece atrás do aro branco.
+  const back = new Mesh(makeRoundedFaceGeo(w * 1.18, h * 1.18, Math.min(w, h) * 0.38), new MeshBasicMaterial({
+    color: 0x05070a,
+    toneMapped: false,
+    depthWrite: true,
+    depthTest: true,
+    side: DoubleSide
+  }));
+  back.name = 'HermesFacePlateBack';
+  back.position.z = -0.028;
+  back.renderOrder = 3;
+  back.frustumCulled = false;
+
+  const group = new Group();
+  group.name = 'HermesFacePlate';
+  group.userData.isFacePlate = true;
+  group.add(back);
+  group.add(mesh);
+  return group;
+}
+
+function applyFaceToScreen(root, tex) {
+  const { head, body, oldScreen } = findGlbVisorParts(root);
+  if (!head) return null;
+  root.updateMatrixWorld(true);
+  tex.wrapS = tex.wrapT = ClampToEdgeWrapping;
+  if (oldScreen) oldScreen.visible = false;
+
+  const fit = measureHeadVisor(body, head, oldScreen);
+  if (typeof window !== 'undefined') window.__visorFit = fit.dump;
+
+  const fwd = fit.fwd, right = fit.right, up = fit.up;
+  const plate = makeFacePlate(tex, fit.width, fit.height);
+  plate.quaternion.setFromRotationMatrix(new Matrix4().makeBasis(right, up, fwd));
+  plate.position.copy(fit.place);
+  head.add(plate);
+  if (typeof window !== 'undefined') window.__facePlate = plate;
+
+  // Shader de cobertura no corpo desligado: o volume pintava a moldura branca.
+  // Restos do rosto assado ficam atrás da tela + fundo preto da cavidade.
+  return plate;
+}
+
+function measureHeadVisor(body, head, oldScreen) {
+  head.updateMatrixWorld(true);
+  if (body && body.skeleton && body.skeleton.update) body.skeleton.update();
+  const headInv = new Matrix4().copy(head.matrixWorld).invert();
+  const v = new Vector3();
+  const box = new Box3();
+  let nHead = 0;
+  if (body && body.isSkinnedMesh && body.skeleton && body.geometry) {
+    const headIdx = body.skeleton.bones.indexOf(head);
+    const pos = body.geometry.attributes.position;
+    const sidx = body.geometry.attributes.skinIndex;
+    const swgt = body.geometry.attributes.skinWeight;
+    if (headIdx >= 0 && pos && sidx && swgt) {
+      const step = Math.max(1, Math.floor(pos.count / 4000));
+      for (let i = 0; i < pos.count; i += step) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (Math.round(sidx.getComponent(i, k)) === headIdx) w += swgt.getComponent(i, k);
+        if (w < 0.45) continue;
+        v.fromBufferAttribute(pos, i);
+        body.applyBoneTransform(i, v);
+        v.applyMatrix4(body.matrixWorld).applyMatrix4(headInv);
+        box.expandByPoint(v);
+        nHead++;
+      }
+    }
+  }
+  const empty = box.isEmpty();
+  const size = empty ? new Vector3() : box.getSize(new Vector3());
+  const center = empty ? new Vector3() : box.getCenter(new Vector3());
+  // Frente = eixo local do Head mais alinhado com +Z do mundo (o modelo olha para a câmera).
+  const e = head.matrixWorld.elements;
+  const wzX = e[2], wzZ = e[10];
+  let fwd = (Math.abs(wzZ) >= Math.abs(wzX))
+    ? new Vector3(0, 0, wzZ >= 0 ? 1 : -1)
+    : new Vector3(wzX >= 0 ? 1 : -1, 0, 0);
+  const up = new Vector3(0, 1, 0);
+  const right = new Vector3().crossVectors(up, fwd).normalize();
+  up.crossVectors(fwd, right).normalize();
+
+  // O origem do osso Head já cai dentro da abertura do visor (confirmado
+  // com um marcador). A tela nova nasce aí, um pouco à frente, no tamanho
+  // da abertura — sem usar a bbox (ela inclui orelhas e o fundo do crânio).
+  // Mais à frente (perto do aro) e um pouco maior, para preencher a
+  // abertura; +X no osso Head aponta para a esquerda da tela.
+  const width = 0.66;
+  const height = 0.43;
+  const place = new Vector3(0.04, 0.088, 0);
+  place.addScaledVector(fwd, 0.06);
+
+  const ok = nHead > 20 && size.x > 0.05 && size.y > 0.05 && size.z > 0.05 && size.x < 1.2 && size.y < 1.2;
+  const dump = {
+    ok, nHead,
+    size: empty ? [0, 0, 0] : [+size.x.toFixed(4), +size.y.toFixed(4), +size.z.toFixed(4)],
+    center: center.toArray().map((n) => +n.toFixed(4)),
+    boxMin: empty ? [0, 0, 0] : box.min.toArray().map((n) => +n.toFixed(4)),
+    boxMax: empty ? [0, 0, 0] : box.max.toArray().map((n) => +n.toFixed(4)),
+    fwd: fwd.toArray(), width: +width.toFixed(4), height: +height.toFixed(4),
+    place: place.toArray().map((n) => +n.toFixed(4)),
+    isSkinned: !!(body && body.isSkinnedMesh), hasOld: !!oldScreen
+  };
+  return { ok, nHead, fwd, right, up, width, height, place, dump };
+}
+
+function loadHermesGlb(modelUrl, decoderPath) {
+  return new Promise((resolve, reject) => {
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(getDracoLoader(decoderPath));
+    loader.load(modelUrl, resolve, undefined, reject);
+  });
+}
+
 function create(container, opts) {
   opts = opts || {};
   if (!webglOk()) return null;
@@ -557,9 +890,13 @@ function create(container, opts) {
   const key = new DirectionalLight(0xfff4e6, 1.5); key.position.set(2.5, 4, 4); scene.add(key);
   const rim = new DirectionalLight(0x8ff5e6, 1.0); rim.position.set(-3, 2.5, -2.5); scene.add(rim);
 
-  const face = createFace();
-  const R = buildRobot(face);
-  scene.add(R.root);
+  const face = createFace({ bg: '#05070a' });
+  let R = null;
+  const modelRoot = new Group();
+  scene.add(modelRoot);
+  let mixer = null, clips = {}, currentAction = null, oneShot = null, finishedHooked = false;
+  let glbMode = false, bodyReady = false, waveQueued = false, danceClip = '';
+  let loadError = null;
   const camera = new PerspectiveCamera(26, 1, 0.1, 50);
 
   let view = opts.view || 'full';
@@ -580,7 +917,104 @@ function create(container, opts) {
   let nextGest = rnd(4, 8);
   let raf = 0, running = false, lastT = 0, t = 0, disposed = false, visible = true, frozen = false;
 
-  function fit() {
+  function desiredLoopClip() {
+    if (state === 'speak') return 'speak';
+    if (state === 'think') return 'think';
+    return 'idle';
+  }
+  function onShotDone(e) {
+    if (!e || e.action !== currentAction) return;
+    oneShot = null;
+    danceClip = '';
+    if (dance.on && !dance.hold) { dance.on = false; dance.dir = 0; dance.F = null; }
+    playLoop(desiredLoopClip(), 0.2);
+  }
+  function playLoop(name, fade) {
+    if (!mixer || !clips[name]) return;
+    if (oneShot) return;
+    const act = mixer.clipAction(clips[name]);
+    if (currentAction === act && act.isRunning()) return;
+    act.enabled = true;
+    act.paused = false;
+    act.setLoop(LoopRepeat);
+    act.clampWhenFinished = false;
+    act.reset();
+    act.fadeIn(fade || 0.2);
+    if (currentAction && currentAction !== act) currentAction.crossFadeTo(act, fade || 0.2, false);
+    act.play();
+    currentAction = act;
+  }
+  function playOnce(name) {
+    if (!mixer || !clips[name]) return;
+    const act = mixer.clipAction(clips[name]);
+    act.enabled = true;
+    act.paused = false;
+    act.setLoop(LoopOnce, 0);
+    act.clampWhenFinished = true;
+    act.reset();
+    act.fadeIn(0.12);
+    if (currentAction && currentAction !== act) currentAction.crossFadeTo(act, 0.12, false);
+    act.play();
+    currentAction = act;
+    oneShot = name;
+    if (!finishedHooked) { mixer.addEventListener('finished', onShotDone); finishedHooked = true; }
+  }
+  function stepGlb(dt) {
+    const mm = reduce ? 0.25 : 1;
+    const yawIdle = yaw + Math.sin(t * 0.45) * 0.05 * mm + (state === 'listen' ? -0.12 : 0);
+    modelRoot.rotation.y = yawIdle;
+    if ((state === 'speak' || state === 'think') && oneShot && String(oneShot).indexOf('dance') === 0 && !dance.hold) {
+      oneShot = null; danceClip = ''; dance.on = false;
+      playLoop(desiredLoopClip(), 0.15);
+    }
+    if (waveQueued) { waveQueued = false; playOnce('wave'); }
+    if (dance.on) {
+      const k = dance.kind === 'step' ? 'dance_step' : dance.kind === 'meia' ? 'dance_meia' : 'dance_giro';
+      if (danceClip !== k) { danceClip = k; playOnce(k); }
+    }
+    if (!oneShot) playLoop(desiredLoopClip(), 0.25);
+    if (mixer) mixer.update(dt);
+  }
+  function addGroundShadow(parent) {
+    const sc = document.createElement('canvas'); sc.width = sc.height = 128;
+    const sg = sc.getContext('2d'); const gr = sg.createRadialGradient(64, 64, 4, 64, 64, 62);
+    gr.addColorStop(0, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); sg.fillStyle = gr; sg.fillRect(0, 0, 128, 128);
+    const shTex = new CanvasTexture(sc);
+    const shadow = new Mesh(new PlaneGeometry(1.5, 1.1), new MeshBasicMaterial({ map: shTex, transparent: true, depthWrite: false, toneMapped: false }));
+    shadow.rotation.x = -Math.PI / 2; shadow.position.set(0, 0.002, 0.05); parent.add(shadow);
+    return shTex;
+  }
+  let shadowTex = null;
+  const ready = (async function mountBody() {
+    const base = opts.base || defaultAssetBase();
+    const modelUrl = opts.model || (base + 'hermes-rigged.glb');
+    const decoderPath = opts.decoderPath || (base + 'draco/');
+    try {
+      const gltf = await loadHermesGlb(modelUrl, decoderPath);
+      const root = gltf.scene || gltf.scenes[0];
+      modelRoot.add(root);
+      mixer = new AnimationMixer(root);
+      (gltf.animations || []).forEach((c) => { if (c && c.name) clips[c.name] = c; });
+      playLoop('idle', 0.01);
+      if (mixer) mixer.update(0);
+      root.updateMatrixWorld(true);
+      if (!applyFaceToScreen(root, face.tex)) throw new Error('Head/visor não encontrado no GLB');
+      shadowTex = addGroundShadow(modelRoot);
+      glbMode = true;
+      bodyReady = true;
+      fit();
+    } catch (err) {
+      loadError = err;
+      try { console.warn('Hermes GLB indisponível, usando avatar procedural.', err); } catch (e) { /* ignore */ }
+      R = buildRobot(face);
+      modelRoot.add(R.root);
+      bodyReady = true;
+      glbMode = false;
+      fit();
+    }
+  })();
+
+    function fit() {
     const w = Math.max(1, container.clientWidth), h = Math.max(1, container.clientHeight);
     const dpr = Math.min(window.devicePixelRatio || 1, opts.maxDpr || 2);
     renderer.setPixelRatio(dpr);
@@ -742,6 +1176,10 @@ function create(container, opts) {
     s.brow = damp(s.brow, brow, 8, dt); s.open = damp(s.open, open, 10, dt); s.happy = damp(s.happy, happy, 9, dt);
     s.headX = damp(s.headX, hx, 5, dt); s.headY = damp(s.headY, hy, 4, dt); s.headZ = damp(s.headZ, hz, 4, dt);
     s.lift = damp(s.lift, shrug, 10, dt);
+
+    const drawFace = () => face.draw({ mode: state, lx: s.lx, ly: s.ly, blink: s.blink, mouth: state === 'speak' ? lvl : 0, happy: s.happy, brow: s.brow, open: s.open, read: s.read, t });
+    if (!bodyReady) { drawFace(); return; }
+    if (glbMode) { stepGlb(dt); drawFace(); return; }
 
     // corpo: respiração + balanço; a dança move o corpo todo (agachar, quadril, tronco, giro)
     const br = Math.sin(t * 1.6) * m;
@@ -1004,6 +1442,9 @@ function create(container, opts) {
 
   return {
     canvas: cv,
+    ready,
+    get glb() { return glbMode; },
+    get loadError() { return loadError; },
     setState(next) { if (next && next !== state) { state = String(next); if (state === 'listen') { blinkT = 0; } } },
     setLevel(v) { level = Math.max(0, Math.min(1, Number(v) || 0)); },
     setReading(v) {
@@ -1024,7 +1465,7 @@ function create(container, opts) {
     },
     setPaperCount(n) { paperCount = Math.max(0, Number(n) || 0); },
     setHoldTune(o) { holdTune = o || null; },
-    wave() { waveT = 0; },
+    wave() { waveT = 0; if (glbMode) waveQueued = true; },
     spin(kind) { startSpin(true, kind); },
     dance(kind) { startSpin(true, kind); },
     advance(dt) { step(dt); },
@@ -1033,6 +1474,10 @@ function create(container, opts) {
     get debug() { return { spinning: dance.on, spinAngle: dance.psi, nextSpin: nextSpin, gesture: gest.n, reduced: reduce, spinDur: dance.dur || 0, kind: dance.kind, p: dance.p, kinds: DANCE_KEYS.slice(), lastKind: lastKind, pickU, pickDir, headU, leanU, reading }; },
     // medições para os testes: pé abaixo do chão? mão dentro do corpo?
     probe() {
+      if (!R) {
+        modelRoot.updateMatrixWorld(true);
+        return { footMinY: 0, feetY: [0, 0], hands: [], psi: dance.psi, p: dance.p, glb: true };
+      }
       R.root.updateMatrixWorld(true);
       const fy = R.feet.map((f) => new Box3().setFromObject(f).min.y);
       const hp = new Vector3(), res = [];
@@ -1040,6 +1485,7 @@ function create(container, opts) {
       return { footMinY: Math.min(fy[0], fy[1]), feetY: fy, hands: res, psi: dance.psi, p: dance.p };
     },
     getPose() {
+      if (!R) return { glb: true, clocks: { t: +t.toFixed(3) }, face: { lx: +s.lx.toFixed(3), ly: +s.ly.toFixed(3), open: +s.open.toFixed(3), happy: +s.happy.toFixed(3), read: +s.read.toFixed(3) } };
       R.root.updateMatrixWorld(true);
       const rad = (e) => ({ x: +e.x.toFixed(4), y: +e.y.toFixed(4), z: +e.z.toFixed(4) });
       const deg = (e) => ({ x: +(e.x * 180 / Math.PI).toFixed(2), y: +(e.y * 180 / Math.PI).toFixed(2), z: +(e.z * 180 / Math.PI).toFixed(2) });
@@ -1101,7 +1547,7 @@ function create(container, opts) {
         if (o.geometry) o.geometry.dispose();
         [].concat(o.material || []).forEach((mm) => { if (!done.has(mm)) { done.add(mm); if (mm.map) mm.map.dispose(); mm.dispose(); } });
       });
-      face.tex.dispose(); if (R.paper && R.paper.tex) R.paper.tex.dispose(); env.dispose(); renderer.dispose();
+      face.tex.dispose(); if (shadowTex) shadowTex.dispose(); if (R && R.paper && R.paper.tex) R.paper.tex.dispose(); env.dispose(); renderer.dispose();
       if (cv.parentNode) cv.parentNode.removeChild(cv);
     }
   };

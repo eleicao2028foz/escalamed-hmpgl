@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Hermes 3D · prévia</title>
+<title>Hermes 3D · prévia GLB (não publicada)</title>
 <style>
   :root{color-scheme:dark}
   *{box-sizing:border-box}
@@ -33,7 +33,7 @@
 </head>
 <body>
 <div class="wrap">
-  <div class="stage" id="stage"><div class="lbl">Hermes · corpo inteiro (3/4)</div><div class="state" id="stLbl"></div></div>
+  <div class="stage" id="stage"><div class="lbl">Hermes · modelo GLB · prévia (não publicada)</div><div class="state" id="stLbl"></div></div>
   <div class="side">
     <div class="logo">Escala<span>Med</span></div>
     <div class="nav"><div>Escala do mês</div><div>Plantões</div><div>Trocas</div><div>Ponto</div></div>
@@ -45,7 +45,7 @@
   <button data-s="speak">Falando</button><button data-s="error">Erro</button><button data-a="wave">Acenar 👋</button><button data-a="spin">Passinho 💃</button><button data-a="giro">Giro de braços abertos</button><button data-a="step">Step-touch + giro</button><button data-a="meia">Meia-volta + pose</button>
 </div>
 <script>window.HERMES_AVATAR_MANUAL = true;</script>
-<script src="hermes-avatar.js?v=20261128e1"></script>
+<script src="hermes-avatar.js?v=20261130glb21"></script>
 <script>
 (function(){
   var q = new URLSearchParams(location.search);
@@ -54,6 +54,11 @@
   var bust = HermesAvatar.create(document.getElementById('visor'), { view:'full', calm: !!q.get('shot'), preserve: !!q.get('shot'), greet: q.get('greet') !== '0' });
   var avs = [full, bust].filter(Boolean);
   if (!avs.length) { document.getElementById('stage').insertAdjacentHTML('beforeend','<p style="padding:60px">WebGL indisponível neste aparelho.</p>'); return; }
+  window.__ready = Promise.all(avs.map(function(a){ return a.ready || Promise.resolve(); })).then(function(){
+    document.body.classList.add('ready');
+    window.__glb = avs[0] && avs[0].glb;
+    if (avs[0] && avs[0].loadError) try { console.warn('GLB', avs[0].loadError); } catch(e){}
+  });
   var names = {idle:'Ocioso', listen:'Ouvindo', think:'Pensando', speak:'Falando', error:'Erro'};
   var cur = 'idle';
   function set(s){ cur = s; avs.forEach(function(a){ a.setState(s); });
