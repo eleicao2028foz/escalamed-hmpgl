@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════
-   EscalaMed · v4.25 · Glassy Sidebar V10 — Vidro Azul-Escuro
+   EscalaMed · v4.26 · Glassy Sidebar V10 — Vidro Azul-Escuro
    Carregado DEPOIS de styles.css e theme_foz.css.
    Só a TELA (@media screen): impressão/PDF seguem as regras originais.
    Lógica, IDs e markup funcional do app permanecem os mesmos.
@@ -884,3 +884,9 @@ body.portal-mode::before{
 .nav-link.nav-back.active::before,
 .nav-link.nav-back.active::after{background:transparent;content:none;display:none}
 body.direcao-mode .side-sub{letter-spacing:.02em}
+
+/* ── v4.26 Revisar troca do WhatsApp: data + início/fim ── */
+.wa-hora-grid{grid-template-columns:1.3fr 1fr 1fr;margin-top:4px}
+.wa-hora-grid input[type=date],.wa-hora-grid input[type=time]{width:100%;min-width:0}
+@media (max-width:640px){.wa-hora-grid{grid-template-columns:1fr 1fr}.wa-hora-grid .field:first-child{grid-column:1/-1}}
+.wa-aviso{margin:10px 0;padding:8px 10px;border-radius:8px;background:rgba(245,166,35,.12);border:1px solid rgba(245,166,35,.35)}

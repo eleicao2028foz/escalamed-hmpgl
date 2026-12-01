@@ -1196,14 +1196,29 @@ PAGES.whatsapp = () => {
     `<div class="table-wrap"><table class="tbl"><thead><tr><th>Plantão</th><th>Setor (mensagem)</th><th>Sai</th><th>Entra</th><th>Status</th><th></th></tr></thead><tbody>${list.map(w => `<tr><td>${esc(waPlantaoData(w))}<div class="muted small">${esc(w.horario || '')}</div></td><td>${esc(w.setor_texto || '')}<div class="muted small">${esc(w.especialidade || '')}</div></td>
      <td>${esc(w.sai_texto)}<div class="small">${w.sai_doctor_id ? '→ ' + esc(docName(w.sai_doctor_id)) + ' ' + cf(w.match_sai || 'alta') : tag('não identificado', 'red')}</div></td><td>${esc(w.entra_texto)}<div class="small">${w.entra_doctor_id ? '→ ' + esc(docName(w.entra_doctor_id)) + ' ' + cf(w.match_entra || 'alta') : tag('não identificado', 'red')}</div></td>
      <td>${tag(...({ importada: ['Pronta', 'blue'], a_revisar: ['A revisar', 'orange'], aplicada: ['Aplicada', 'green'], descartada: ['Descartada', 'gray'] }[w.status] || [w.status || '—', 'gray']))}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
-     <td class="nowrap">${['importada', 'a_revisar'].includes(w.status) ? `<button class="btn small" data-act="waFix" data-id="${w.id}">Revisar</button> <button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && w.entra_doctor_id ? '' : 'disabled'}>Aplicar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
+     <td class="nowrap"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? ` <button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && w.entra_doctor_id ? '' : 'disabled'}>Aplicar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
     <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai, no mesmo dia e horário, na escala carregada.</p>`;
 };
+// v4.26: a Bruna também corrige data e horário da troca (início/fim em HH:MM; fim menor que o início = dia seguinte).
+function waHorarioParse(h) {
+  const m = /^\s*(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\s*$/.exec(String(h || ''));
+  if (!m) return { ini: '', fim: '' };
+  const f = (a, b) => String(a).padStart(2, '0') + ':' + b;
+  return { ini: f(m[1], m[2]), fim: f(m[3], m[4]) };
+}
 function waFix(id) {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id)), ds = S.data.doctors.slice().sort((a, b) => a.name.localeCompare(b.name));
   const sel = (n, v) => `<select name="${n}"><option value="">— não identificado —</option>${ds.map(d => opt(d.id, d.name + ' · ' + (d.matricula || ''), v)).join('')}</select>`;
-  modal('Revisar troca do WhatsApp', `<div class="quote">${esc(w.texto_original || '')}</div><form id="waForm"><input type="hidden" name="id" value="${w.id}"><div class="form-grid"><div class="field"><label>Sai: “${esc(w.sai_texto)}”</label>${sel('sai', w.sai_doctor_id)}</div><div class="field"><label>Entra: “${esc(w.entra_texto)}”</label>${sel('entra', w.entra_doctor_id)}</div></div>
-   <div class="form-actions"><button type="button" class="btn danger" data-act="waDiscard" data-id="${w.id}">Descartar</button><button class="btn primary">Salvar revisão</button></div></form>`, { wide: true });
+  const hr = waHorarioParse(w.horario);
+  const dt = w.data_plantao ? String(w.data_plantao).slice(0, 10) : (w.starts_at ? dayKey(w.starts_at) : '');
+  modal('Revisar troca do WhatsApp', `<div class="quote">${esc(w.texto_original || '')}</div>${w.status === 'aplicada' ? '<p class="hint wa-aviso">Esta troca já foi aplicada à escala. Corrigir aqui muda só o registro da troca (médicos, data, horário e observação); a escala não é alterada de novo. Para acertar a escala, edite o plantão em “Escala do mês”.</p>' : w.status === 'descartada' ? '<p class="hint wa-aviso">Esta troca está descartada. Ao salvar, ela volta para a fila (“Pronta” ou “A revisar”).</p>' : ''}<form id="waForm"><input type="hidden" name="id" value="${w.id}"><div class="form-grid"><div class="field"><label>Sai: “${esc(w.sai_texto)}”</label>${sel('sai', w.sai_doctor_id)}</div><div class="field"><label>Entra: “${esc(w.entra_texto)}”</label>${sel('entra', w.entra_doctor_id)}</div></div>
+   <div class="form-grid wa-hora-grid">
+     <div class="field"><label for="waData">Data do plantão</label><input id="waData" name="data" type="date" value="${esc(dt)}"></div>
+     <div class="field"><label for="waIni">Início</label><input id="waIni" name="inicio" type="time" value="${esc(hr.ini)}"></div>
+     <div class="field"><label for="waFim">Fim</label><input id="waFim" name="fim" type="time" value="${esc(hr.fim)}"></div>
+   </div>
+   <p class="hint">Horário da mensagem: <b>${esc(w.horario || 'não informado')}</b>. Se o fim for menor que o início, o plantão termina no dia seguinte (ex.: 19:00 → 07:00); início e fim iguais = 24 horas (ex.: 07:00 → 07:00). O horário antigo fica registrado na observação. Ao salvar, a troca volta como “Pronta” para ser aplicada de novo (ela não é aplicada sozinha).${hr.ini ? '' : ' Esta mensagem veio sem horário: preencha início e fim se quiser definir.'}</p>
+   <div class="form-actions">${w.status === 'aplicada' ? '' : `<button type="button" class="btn danger" data-act="waDiscard" data-id="${w.id}">Descartar</button>`}<button class="btn primary">Salvar revisão</button></div></form>`, { wide: true });
 }
 
 // ───────── MASTER: cadastros ─────────
@@ -1525,10 +1540,57 @@ A.waApply = async id => {
   s.doctor_id = w.entra_doctor_id; s.changed_at = t; Object.assign(w, { status: 'aplicada', shift_id: s.id, swap_id: sw.id });
   audit('WHATSAPP_APPLIED', `${docName(sw.requester_id)} → ${docName(sw.target_id)} em ${fmtD(s.starts_at)}`); return done('Troca do WhatsApp aplicada à escala vigente.');
 };
-A.waSave = async (id, sai, entra) => {
-  if (REAL) { const { error } = await S.sb.from('whatsapp_swaps').update({ sai_doctor_id: sai || null, entra_doctor_id: entra || null, status: sai && entra ? 'importada' : 'a_revisar' }).eq('id', id); if (error) throw new Error(error.message); return done('Revisão salva.'); }
-  const w = S.data.whatsapp.find(x => String(x.id) === String(id)); Object.assign(w, { sai_doctor_id: sai || null, entra_doctor_id: entra || null, match_sai: sai ? 'manual' : null, match_entra: entra ? 'manual' : null, status: sai && entra ? 'importada' : 'a_revisar' });
-  audit('WHATSAPP_REVIEWED', `Mensagem revisada: ${w.sai_texto} → ${w.entra_texto}`); return done('Revisão salva.');
+const WA_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const WA_DATA = /^\d{4}-\d{2}-\d{2}$/;
+// Valida data/início/fim e calcula starts_at/ends_at (Brasília, -03:00). Devolve null se nada de horário/data foi informado.
+function waCalcHorario(w, o) {
+  const ini = String(o.inicio || '').trim(), fim = String(o.fim || '').trim(), data = String(o.data || '').trim();
+  const temHor = !!(ini || fim);
+  if (temHor && (!ini || !fim)) throw new Error('Preencha o início e o fim do plantão (ou deixe os dois em branco).');
+  if (temHor && !WA_HHMM.test(ini)) throw new Error('Início inválido. Use o formato HH:MM, por exemplo 07:00.');
+  if (temHor && !WA_HHMM.test(fim)) throw new Error('Fim inválido. Use o formato HH:MM, por exemplo 19:00.');
+  const dataAtual = w.data_plantao ? String(w.data_plantao).slice(0, 10) : '';
+  if (!data && !dataAtual) { if (temHor) throw new Error('Informe a data do plantão.'); }
+  if (data) {
+    if (!WA_DATA.test(data) || !Number.isFinite(Date.parse(data + 'T12:00:00-03:00')) || new Date(data + 'T12:00:00Z').toISOString().slice(0, 10) !== data) throw new Error('Data inválida. Confira o dia e o mês.');
+    const ano = +data.slice(0, 4); if (ano < 2025 || ano > 2030) throw new Error('Data fora do esperado (' + ano + '). Confira o ano.');
+  }
+  const d = data || dataAtual;
+  const horOld = String(w.horario || ''), horNew = temHor ? ini + '-' + fim : horOld;
+  const mudouHor = temHor && horNew !== horOld, mudouData = !!d && d !== dataAtual;
+  const out = { mudouHor, mudouData, horOld, horNew, dataOld: dataAtual, dataNew: d };
+  if (temHor && d) {
+    const s0 = Date.parse(d + 'T' + ini + ':00-03:00');
+    let e0 = Date.parse(d + 'T' + fim + ':00-03:00');
+    if (fim <= ini) e0 += 864e5; // termina no dia seguinte (fim igual ao início = plantão de 24h, comum na anestesia)
+    out.starts_at = new Date(s0).toISOString(); out.ends_at = new Date(e0).toISOString();
+  }
+  return out;
+}
+function waObsAudit(w, c) {
+  const br = x => String(x || '').split('-').reverse().join('/');
+  let obs = String(w.observacao || '').replace(/[Pp]lant[ãa]o[^·]*n[ãa]o encontrad[^·]*/g, 'tentativa anterior de aplicar não achou o plantão').replace(/^[\s·]+|[\s·]+$/g, '');
+  const bits = [];
+  if (c.mudouHor && !/horário original/i.test(obs)) bits.push(`horário original ${c.horOld || 'não informado'} alterado na revisão para ${c.horNew}`);
+  if (c.mudouData && !/data original/i.test(obs)) bits.push(`data original ${br(c.dataOld) || 'não informada'} alterada na revisão para ${br(c.dataNew)}`);
+  return [obs, ...bits].filter(Boolean).join(' · ').slice(0, 500) || null;
+}
+A.waSave = async (id, sai, entra, o = {}) => {
+  const w = S.data.whatsapp.find(x => String(x.id) === String(id)); if (!w) throw new Error('Troca não encontrada.');
+  const c = waCalcHorario(w, o);
+  const patch = { sai_doctor_id: sai || null, entra_doctor_id: entra || null, status: w.status === 'aplicada' ? 'aplicada' : (sai && entra ? 'importada' : 'a_revisar') }; // aplicada continua aplicada (só corrige o registro); descartada reabre
+  if (c.mudouHor || c.mudouData) {
+    Object.assign(patch, { horario: c.horNew, data_plantao: c.dataNew, observacao: waObsAudit(w, c) });
+    if (c.starts_at) Object.assign(patch, { starts_at: c.starts_at, ends_at: c.ends_at }); // o “Aplicar” procura o plantão por starts_at/ends_at
+  }
+  if (REAL) {
+    const { error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id);
+    if (error) throw new Error(error.code === '23505' ? 'Já existe uma troca igual (mesma data, horário, quem sai e quem entra). Descarte uma das duas ou ajuste o horário.' : error.message);
+    return done(c.mudouHor || c.mudouData ? 'Revisão salva (horário/data atualizados).' : 'Revisão salva.');
+  }
+  Object.assign(w, patch, { match_sai: sai ? 'manual' : null, match_entra: entra ? 'manual' : null });
+  audit('WHATSAPP_REVIEWED', `Mensagem revisada: ${w.sai_texto} → ${w.entra_texto}${c.mudouHor ? ' · horário ' + c.horOld + ' → ' + c.horNew : ''}${c.mudouData ? ' · data ' + c.dataOld + ' → ' + c.dataNew : ''}`);
+  return done(c.mudouHor || c.mudouData ? 'Revisão salva (horário/data atualizados).' : 'Revisão salva.');
 };
 A.waDiscard = async id => {
   if (REAL) { const { error } = await S.sb.from('whatsapp_swaps').update({ status: 'descartada' }).eq('id', id); if (error) throw new Error(error.message); return done('Descartada.'); }
@@ -6683,7 +6745,7 @@ document.addEventListener('submit', e => {
   if (fid === 'regForm') return run(() => A.submitRegistration(o)); // erro em aviso (toast) para não apagar o formulário
   if (fid === 'swapForm') { if (!o.target) return toast('Escolha o colega.', true); if (o.kind === 'reciprocal' && !o.to) return toast('Escolha o plantão do colega.', true); return run(() => A.requestSwap(o.from, o.target, o.kind === 'reciprocal' ? o.to : null, o.note)); }
   if (fid === 'editShiftForm') return run(() => A.editShift(o.id, o.doctor_id, o.motivo));
-  if (fid === 'waForm') return run(() => A.waSave(o.id, o.sai, o.entra));
+  if (fid === 'waForm') return run(() => A.waSave(o.id, o.sai, o.entra, o));
   if (fid === 'evForm') return run(() => evSave(o.id, o.staff_id, o.iguais === 'on'));
   if (fid === 'inviteForm') return run(() => A.createInvite(o.doctor_id, o.email));
   if (fid === 'doctorForm') return run(() => A.saveDoctor(o));
