@@ -4,6 +4,7 @@
  * ──────────────
  * 1. O recado de boas-vindas está em HERMES_AVISO_BOAS_VINDAS, no começo.
  *    Ele sempre aparece primeiro (enquanto não for marcado como Resolvido).
+ *    Na área da Direção, o “Oi Bruna!” do começo é omitido (v4.25).
  * 2. Recados manuais: edite o array HERMES_AVISOS_MANUAIS (ou o apelido
  *    window.HERMES_AVISOS). Campos:
  *      id          — identificador estável, obrigatório.
@@ -21,8 +22,9 @@
  *        desse mês na fila (recebido/organizando/rascunho_pronto).
  *      • contratos-vencendo-60d — há contratos com vigência acabando
  *        nos próximos 60 dias (campo fim, mesma regra do app).
+ *        Só aparece na área da Direção (v4.25).
  *      • contratos-vencidos-sem-vigencia — há contratos já vencidos
- *        ou sem data de vigência (fim vazio).
+ *        ou sem data de vigência (fim vazio). Só na Direção (v4.25).
  *      • fila-pronta-YYYY-MM — a escala enviada pela fila de importação
  *        foi organizada pelo Hermes (status rascunho_pronto) e espera
  *        a Bruna conferir e salvar. Some sozinho quando ela salva.
@@ -124,6 +126,14 @@
     return S && S.data ? S.data : null;
   }
 
+  function inDirecao() {
+    if (root.EscalaMed && typeof root.EscalaMed.inDirecao === 'function') {
+      try { return !!root.EscalaMed.inDirecao(); } catch (e) { /* ignore */ }
+    }
+    var S = root.EscalaMed && root.EscalaMed.S;
+    return !!(S && S.gate === 'direcao');
+  }
+
   function ymAgora(now) {
     try {
       var fmt = new Intl.DateTimeFormat('en-CA', {
@@ -216,27 +226,30 @@
         texto: 'Bruna, a escala de ' + nomeMes(ym) + ' que você enviou está organizada. Confira e salve, por favor.'
       });
     });
-    var ctr = contarContratos(data, now);
-    if (ctr) {
-      if (ctr.vencendo > 0) {
-        out.push({
-          id: 'contratos-vencendo-60d',
-          tipo: 'dinamico',
-          prioridade: 74,
-          texto: ctr.vencendo === 1
-            ? 'Bruna, há 1 contrato vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
-            : 'Bruna, há ' + ctr.vencendo + ' contratos vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
-        });
-      }
-      if (ctr.vencidosOuSem > 0) {
-        out.push({
-          id: 'contratos-vencidos-sem-vigencia',
-          tipo: 'dinamico',
-          prioridade: 75,
-          texto: ctr.vencidosOuSem === 1
-            ? 'Bruna, há 1 contrato vencido ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
-            : 'Bruna, há ' + ctr.vencidosOuSem + ' contratos vencidos ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
-        });
+    /* Avisos de contratos só na área da Direção (v4.25). */
+    if (inDirecao()) {
+      var ctr = contarContratos(data, now);
+      if (ctr) {
+        if (ctr.vencendo > 0) {
+          out.push({
+            id: 'contratos-vencendo-60d',
+            tipo: 'dinamico',
+            prioridade: 74,
+            texto: ctr.vencendo === 1
+              ? 'Há 1 contrato vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
+              : 'Há ' + ctr.vencendo + ' contratos vencendo nos próximos 60 dias. Avise o Bruno, por favor.'
+          });
+        }
+        if (ctr.vencidosOuSem > 0) {
+          out.push({
+            id: 'contratos-vencidos-sem-vigencia',
+            tipo: 'dinamico',
+            prioridade: 75,
+            texto: ctr.vencidosOuSem === 1
+              ? 'Há 1 contrato vencido ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
+              : 'Há ' + ctr.vencidosOuSem + ' contratos vencidos ou sem vigência. Atualize o arquivo Excel de contratos, pegando os dados com o Bruno.'
+          });
+        }
       }
     }
     return out;
@@ -302,7 +315,8 @@
     now = now || new Date();
     var list = [];
     var bv = normalizar(root.HERMES_AVISO_BOAS_VINDAS, 'boas-vindas');
-    if (bv && noPrazo(bv, now)) list.push(bv);
+    if (bv && inDirecao()) bv.texto = bv.texto.replace(/^Oi Bruna!\s*/, '');
+    if (bv && bv.texto && noPrazo(bv, now)) list.push(bv);
     manuais().forEach(function (a) {
       if (a && a.id === 'boas-vindas') return;
       var n = normalizar(a, 'manual');

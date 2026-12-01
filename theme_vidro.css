@@ -1,5 +1,5 @@
 /* ═════════════════════════════════════════════════════════════════════
-   EscalaMed · v4.24 · Glassy Sidebar V10 — Vidro Azul-Escuro
+   EscalaMed · v4.25 · Glassy Sidebar V10 — Vidro Azul-Escuro
    Carregado DEPOIS de styles.css e theme_foz.css.
    Só a TELA (@media screen): impressão/PDF seguem as regras originais.
    Lógica, IDs e markup funcional do app permanecem os mesmos.
@@ -871,3 +871,16 @@ body.portal-mode::before{
   .portal-h{font-size:26px}
 }
 }
+
+/* ── v4.25 Direção: Contratos e Relatório do mês ── */
+.nav-link.nav-back{
+  margin:0 0 8px;
+  background:transparent;
+  color:#c5d4ea;
+  font-weight:800;
+}
+.nav-link.nav-back:hover{background:rgba(255,255,255,.14);color:#fff}
+.nav-link.nav-back.active,
+.nav-link.nav-back.active::before,
+.nav-link.nav-back.active::after{background:transparent;content:none;display:none}
+body.direcao-mode .side-sub{letter-spacing:.02em}

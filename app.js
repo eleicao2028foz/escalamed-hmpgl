@@ -226,7 +226,7 @@ function pager(key, total, size = 50) {
   return { from: (p - 1) * size, to: p * size, html: total > size ? `<div class="pager"><button class="btn small" data-act="page" data-key="${key}" data-p="${p - 1}" ${p <= 1 ? 'disabled' : ''}>‹ Anterior</button><span>Página ${p} de ${pages} · ${total.toLocaleString('pt-BR')} linhas</span><button class="btn small" data-act="page" data-key="${key}" data-p="${p + 1}" ${p >= pages ? 'disabled' : ''}>Próxima ›</button></div>` : `<div class="pager"><span>${total.toLocaleString('pt-BR')} linha(s)</span></div>` };
 }
 function header(title, desc, actions = '') {
-  const eye = isMaster() && !REAL ? 'PAINEL MASTER' : isEscalista() ? 'QUEM MONTA A ESCALA' : 'ÁREA DO MÉDICO';
+  const eye = inDirecao() ? 'DIREÇÃO' : isMaster() && !REAL ? 'PAINEL MASTER' : isEscalista() ? 'QUEM MONTA A ESCALA' : 'ÁREA DO MÉDICO';
   return `<div class="page-head"><div><div class="eyebrow">${eye}</div><h1>${esc(title)}</h1>${desc ? `<p class="desc">${desc}</p>` : ''}</div>${actions ? `<div class="head-actions">${actions}</div>` : ''}</div>`;
 }
 const opt = (v, label, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -373,8 +373,8 @@ async function boot() {
       const { data } = await S.sb.auth.getSession();
       S.user = data.session?.user || null;
       if (recovery) { S.login.step = 'nova_senha'; S.login.recoveryReal = true; return route(); }
-      // v4.24: a tela inicial é o portal (BRUNA / DIREÇÃO). A sessão, se já existir, fica
-      // guardada e o botão BRUNA entra no app sem pedir usuário ou senha.
+      // v4.24/v4.25: a tela inicial é o portal (BRUNA / DIREÇÃO). A sessão, se já existir, fica
+      // guardada; BRUNA e DIREÇÃO entram na área pedida sem pedir usuário ou senha.
       S.gate = portalGate();
       route();
     } else {
@@ -412,16 +412,26 @@ function portalGate() {
   if (h === 'direcao') return 'direcao';
   return 'portal';
 }
+function staffKind(k) { k = k || S.me?.kind; return k === 'master' || k === 'escalista'; }
+function inDirecao() { return S.gate === 'direcao'; }
+function monthDefaultFor(k) { return (k === 'escalista' && !REAL ? '2026-11' : defaultMonth()); }
+function hideShell() { $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden'); document.body.classList.remove('direcao-mode'); }
 function route() {
   closeModal();
   const k = S.me?.kind;
-  if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || (k === 'escalista' && !REAL ? '2026-11' : defaultMonth()); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
-  $('#shell').classList.add('hidden'); $('#login').classList.remove('hidden');
-  if (S.login?.step === 'nova_senha' || S.login?.recoveryReal) { document.body.classList.remove('portal-mode'); renderLogin(); return; }
-  if (k === 'pending' || k === 'rejected' || k === 'none') { document.body.classList.remove('portal-mode'); renderLogin(); return; }
+  if (S.login?.step === 'nova_senha' || S.login?.recoveryReal) { hideShell(); document.body.classList.remove('portal-mode'); renderLogin(); return; }
+  if (k === 'pending' || k === 'rejected' || k === 'none') { hideShell(); document.body.classList.remove('portal-mode'); renderLogin(); return; }
   const gate = S.gate || portalGate();
-  if (gate === 'direcao') return renderDirecao();
-  if (gate === 'bruna-login') return renderBrunaLogin();
+  if ((gate === 'direcao' || gate === 'direcao-login') && REAL && S.user && !S.me && !S._resolvingDirecao) { S.gate = 'direcao'; S._resolvingDirecao = true; return resolveAccess().finally(() => { S._resolvingDirecao = false; }); }
+  if (gate === 'portal') { hideShell(); return renderPortal(); }
+  if (gate === 'bruna-login' || gate === 'direcao-login') { hideShell(); return renderStaffLogin(gate === 'direcao-login' ? 'direcao' : 'bruna'); }
+  if (gate === 'direcao') {
+    if (staffKind()) { S.f.month = S.f.month || monthDefaultFor(k); if (S.page !== 'contratos' && S.page !== 'relatorio') S.page = 'contratos'; return showShell(); }
+    if (k === 'doctor') { hideShell(); return renderDirecaoSemAcesso(); }
+    hideShell(); return renderStaffLogin('direcao');
+  }
+  if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || monthDefaultFor(k); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
+  hideShell();
   renderPortal();
 }
 function renderFatal(msg) { $('#login').classList.remove('hidden'); $('#shell').classList.add('hidden'); $('#login').innerHTML = `<div class="login-card"><div class="logo big"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div><h1>Não foi possível iniciar</h1><p class="desc">${esc(msg)}</p><button class="btn primary full" onclick="location.reload()">Tentar novamente</button></div>`; }
@@ -569,7 +579,10 @@ async function loginStaff(usuario, senha) {
   if (!data?.access_token) throw new Error(data?.error || 'Usuário ou senha incorretos.');
   const { data: s, error: e2 } = await S.sb.auth.setSession({ access_token: data.access_token, refresh_token: data.refresh_token });
   if (e2) throw new Error(e2.message);
-  S.user = s.user; return resolveAccess();
+  S.user = s.user;
+  if (S.gate === 'direcao-login' || S.gate === 'direcao') S.gate = 'direcao';
+  else S.gate = 'app';
+  return resolveAccess();
 }
 async function loginMatricula(matricula, senha) {
   if (REAL) {
@@ -711,27 +724,29 @@ function logoSvg() { return '<svg viewBox="0 0 24 24" width="18" height="18" ari
 // ───────── estrutura ─────────
 function navItems() {
   const d = S.data;
-  if (isMaster() && REAL) { // BRUNA: vista enxuta, no estilo de quem monta a escala
-    return [['montar', '✎', 'Escala do mês'], ['whatsapp', '⇄', 'Trocas'], ['contratos', '▤', 'Contratos', ctrNavCount()], ['ponto', '⏱', 'Cartão ponto'], ['habilitacoes', '♟', 'Habilitações'], ['relatorio', '▤', 'Relatório do mês']];
+  if (inDirecao() && staffKind()) { // DIREÇÃO: Contratos e Relatório do mês (saíram da área da Bruna na v4.25)
+    return [['contratos', '▤', 'Contratos', ctrNavCount()], ['relatorio', '▤', 'Relatório do mês']];
+  }
+  if (isMaster() && REAL) { // BRUNA: vista enxuta, sem Contratos nem Relatório do mês
+    return [['montar', '✎', 'Escala do mês'], ['whatsapp', '⇄', 'Trocas'], ['ponto', '⏱', 'Cartão ponto'], ['habilitacoes', '♟', 'Habilitações']];
   }
   if (isMaster()) {
-    const ctrAlert = (d.contracts || []).filter(c => ['vencido', 'vencendo'].includes(ctrStatus(c).k)).length;
     const pend = d.requests.filter(r => r.status === 'pending').length, swp = d.swaps.filter(s => s.status === 'needs_master').length, wa = d.whatsapp.filter(w => w.status === 'a_revisar').length;
-    return [['painel', '◫', 'Painel'], ['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['escala', '▦', 'Escala'], ['versoes', '⇆', 'Original x vigente'], ['ponto', '⏱', 'Escala x Ponto'], ['relatorio', '▤', 'Relatório do mês'], ['trocas', '⇄', 'Trocas', swp], ['troca', '⇄', 'Troca de plantão'], ['whatsapp', '✆', 'Trocas do WhatsApp', wa],
-      ['cadastros', '✚', 'Cadastros pendentes', pend], ['medicos', '♙', 'Médicos'], ['contratos', '▤', 'Contratos', ctrAlert], ['assistente', '✦', 'Assistente'], ['auditoria', '◷', 'Auditoria'], ['config', '⚙', 'Configurações']];
+    return [['painel', '◫', 'Painel'], ['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['escala', '▦', 'Escala'], ['versoes', '⇆', 'Original x vigente'], ['ponto', '⏱', 'Escala x Ponto'], ['trocas', '⇄', 'Trocas', swp], ['troca', '⇄', 'Troca de plantão'], ['whatsapp', '✆', 'Trocas do WhatsApp', wa],
+      ['cadastros', '✚', 'Cadastros pendentes', pend], ['medicos', '♙', 'Médicos'], ['assistente', '✦', 'Assistente'], ['auditoria', '◷', 'Auditoria'], ['config', '⚙', 'Configurações']];
   }
   if (S.me?.kind === 'escalista') {
-    const escNav = [['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['troca', '⇄', 'Troca de plantão'], ['contratos', '▤', 'Contratos', ctrNavCount()]];
+    const escNav = [['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['troca', '⇄', 'Troca de plantão']];
     if (typeof aiAllowed === 'function' && aiAllowed()) escNav.push(['assistente', '✦', 'Assistente']);
     return escNav;
   }
   return [['troca', '⇄', 'Troca de plantão']]; // médico: uma tela só (sem menu)
 }
 
-// ── v4.24 portal inicial (BRUNA / DIREÇÃO) ──
+// ── v4.24/v4.25 portal inicial (BRUNA / DIREÇÃO) ──
 // O modo real continua exigindo sessão Supabase (RLS). Sem senha no cliente e
-// sem service_role. Se já houver sessão persistida, BRUNA entra direto; se não,
-// aparece o formulário de staff já existente (único jeito de autenticar).
+// sem service_role. Se já houver sessão persistida, BRUNA ou DIREÇÃO entram
+// direto na área pedida; se não, aparece o formulário de staff já existente.
 function renderPortal() {
   S.gate = 'portal';
   const err = S.gateError ? `<p class="portal-err">${esc(S.gateError)}</p>` : '';
@@ -751,35 +766,22 @@ function renderPortal() {
     </div>
   </div>`;
 }
-function renderDirecao() {
-  S.gate = 'direcao';
-  if ((location.hash || '').replace(/^#/, '') !== 'direcao') {
-    history.replaceState(null, '', location.pathname + location.search + '#direcao');
-  }
-  document.body.classList.add('portal-mode');
-  document.body.classList.remove('doctor-mode');
-  $('#login').className = 'login portal-screen';
-  $('#login').innerHTML = `<div class="portal">
-    <div class="portal-card portal-card-narrow">
-      <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
-      <h1 class="portal-h">Direção</h1>
-      <p class="portal-sub">Em construção</p>
-      <p class="portal-note">Este espaço será montado em breve.</p>
-      <button type="button" class="portal-back" data-act="backPortal">Voltar</button>
-    </div>
-  </div>`;
-}
-function renderBrunaLogin() {
-  S.gate = 'bruna-login';
+function renderStaffLogin(dest) {
+  dest = dest === 'direcao' ? 'direcao' : 'bruna';
+  S.gate = dest === 'direcao' ? 'direcao-login' : 'bruna-login';
   const err = S.login?.error ? `<p class="portal-err">${esc(S.login.error)}</p>` : '';
+  const titulo = dest === 'direcao' ? 'Acesso da Direção' : 'Acesso da Bruna';
+  const sub = dest === 'direcao'
+    ? 'Neste navegador ainda não há uma sessão. Entre com o usuário e a senha da equipe para abrir a Direção.'
+    : 'Neste navegador ainda não há uma sessão. Entre com o usuário e a senha para abrir o app.';
   document.body.classList.add('portal-mode');
-  document.body.classList.remove('doctor-mode');
+  document.body.classList.remove('doctor-mode', 'direcao-mode');
   $('#login').className = 'login portal-screen';
   $('#login').innerHTML = `<div class="portal">
     <div class="portal-card portal-card-narrow">
       <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
-      <h1 class="portal-h">Acesso da Bruna</h1>
-      <p class="portal-sub">Neste navegador ainda não há uma sessão. Entre com o usuário e a senha para abrir o app.</p>
+      <h1 class="portal-h">${titulo}</h1>
+      <p class="portal-sub">${sub}</p>
       <form id="staffForm" class="portal-form">
         <div class="field"><label for="userIn">Usuário</label><input id="userIn" name="usuario" autocomplete="username" required></div>
         ${pwFields(false)}
@@ -791,16 +793,63 @@ function renderBrunaLogin() {
   </div>`;
   const staff = $('#userIn'); if (staff) staff.focus();
 }
+function renderBrunaLogin() { return renderStaffLogin('bruna'); }
+function renderDirecaoSemAcesso() {
+  S.gate = 'direcao';
+  document.body.classList.add('portal-mode');
+  document.body.classList.remove('doctor-mode', 'direcao-mode');
+  $('#login').className = 'login portal-screen';
+  $('#login').innerHTML = `<div class="portal">
+    <div class="portal-card portal-card-narrow">
+      <div class="portal-logo"><span class="logo-icon">${logoSvg()}</span>Escala<span class="accent">Med</span></div>
+      <h1 class="portal-h">Direção</h1>
+      <p class="portal-sub">Esta área é da equipe (coordenação).</p>
+      <p class="portal-note">O acesso que está neste navegador não abre a Direção.</p>
+      <button type="button" class="portal-back" data-act="backPortal">Voltar</button>
+    </div>
+  </div>`;
+}
+function enterDirecaoShell() {
+  S.gate = 'direcao';
+  if ((location.hash || '').replace(/^#/, '') !== 'direcao') {
+    history.replaceState(null, '', location.pathname + location.search + '#direcao');
+  }
+  if (S.page !== 'contratos' && S.page !== 'relatorio') S.page = 'contratos';
+  route();
+}
 function openDirecao() {
   S.gateError = null;
-  S.gate = 'direcao';
-  route();
+  if (REAL) {
+    return run(async () => {
+      if (!S.sb) await sbClient();
+      const { data } = await S.sb.auth.getSession();
+      S.user = data.session?.user || null;
+      if (S.user) {
+        S.gate = 'direcao';
+        history.replaceState(null, '', location.pathname + location.search + '#direcao');
+        if (S.me) return route();
+        return resolveAccess();
+      }
+      S.login = { ...(S.login || {}), step: 'staff', error: null };
+      S.gate = 'direcao-login';
+      route();
+    });
+  }
+  if (!staffKind()) {
+    const acc = (S.data.accounts || []).find(a => a.user_id === 'u-bruna') || (S.data.accounts || []).find(a => a.role === 'escalista') || (S.data.accounts || []).find(a => a.role === 'master');
+    if (!acc) { S.gateError = 'Não foi possível abrir a Direção na demonstração.'; S.gate = 'portal'; return route(); }
+    demoSetSession(acc.user_id);
+    S.login = { step: 1, matricula: '', found: null };
+    demoSave();
+  }
+  enterDirecaoShell();
 }
 function backPortal() {
   S.gateError = null;
   S.gate = 'portal';
-  S.login = { step: 1, matricula: '', found: null, mode: 'medico' };
+  S.login = { ...(S.login || {}), step: 1, matricula: S.login?.matricula || '', found: null, mode: 'medico', error: null };
   history.replaceState(null, '', location.pathname + location.search);
+  hideShell();
   route();
 }
 async function openBruna() {
@@ -812,6 +861,8 @@ async function openBruna() {
     if (S.user) {
       S.gate = 'app';
       history.replaceState(null, '', location.pathname + location.search);
+      if (S.page === 'contratos' || S.page === 'relatorio') S.page = null;
+      if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return showShell();
       return resolveAccess();
     }
     // Sem sessão e sem credenciais no app: o formulário de staff é o único caminho seguro.
@@ -820,7 +871,13 @@ async function openBruna() {
     return route();
   }
   const bruna = (S.data.accounts || []).find(a => a.user_id === 'u-bruna') || (S.data.accounts || []).find(a => a.role === 'escalista');
-  if (bruna) return demoSignIn(bruna.user_id);
+  if (bruna) {
+    S.gate = 'app';
+    history.replaceState(null, '', location.pathname + location.search);
+    if (S.page === 'contratos' || S.page === 'relatorio') S.page = null;
+    if (S.me && S.me.user_id === bruna.user_id) return showShell();
+    return demoSignIn(bruna.user_id);
+  }
   S.gateError = 'Não foi possível abrir o acesso da Bruna na demonstração.';
   S.gate = 'portal';
   route();
@@ -831,6 +888,7 @@ function showShell() {
   $('#login').className = 'login hidden';
   $('#shell').classList.remove('hidden');
   document.body.classList.toggle('doctor-mode', S.me?.kind === 'doctor');
+  document.body.classList.toggle('direcao-mode', inDirecao());
   render();
 }
 function render() {
@@ -843,12 +901,16 @@ function render() {
     try { $('#content').innerHTML = PAGES.troca(); } catch (e) { console.error(e); $('#content').innerHTML = `<div class="empty">Erro ao montar a tela: ${esc(e.message)}</div>`; }
     return;
   }
-  $('#nav').innerHTML = items.map(([k, ic, label, n]) => `<button class="nav-link ${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span class="nav-ico">${navIco(k, ic)}</span><span class="nav-label">${esc(label)}</span>${n ? `<span class="nav-count">${n}</span>` : ''}</button>`).join('');
+  const backNav = inDirecao() ? `<button type="button" class="nav-link nav-back" data-act="backPortal"><span class="nav-ico" aria-hidden="true">‹</span><span class="nav-label">Voltar</span></button>` : '';
+  $('#nav').innerHTML = backNav + items.map(([k, ic, label, n]) => `<button class="nav-link ${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span class="nav-ico">${navIco(k, ic)}</span><span class="nav-label">${esc(label)}</span>${n ? `<span class="nav-count">${n}</span>` : ''}</button>`).join('');
   $('#bottomNav').innerHTML = isMaster() ? '' : items.map(([k, ic, label, n]) => `<button class="${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span>${navIco(k, ic)}</span>${esc(label.replace('Escala do setor', 'Setor').replace('Meus plantões', 'Plantões'))}${n ? `<b>${n}</b>` : ''}</button>`).join('');
   const name = isMaster() ? (REAL ? (S.me.display_name || 'BRUNA') : 'Coordenação (MASTER)') : (myDoc()?.name || (S.me.kind === 'escalista' ? 'Escalista' : ''));
   const av = isMaster() ? (REAL ? (name.trim().charAt(0) || 'B') : 'M') : initials(name);
-  const sub = isMaster() ? (REAL ? 'MASTER' : '') : (S.me.kind === 'escalista' ? 'Monta a escala' : '');
-  $('#who').innerHTML = `<div class="avatar">${esc(av)}</div><div class="who-txt"><b>${esc(name)}</b><small>${esc(sub)}</small></div><button class="btn small" data-act="logout">Sair</button>`;
+  const sub = inDirecao() ? 'Direção' : (isMaster() ? (REAL ? 'MASTER' : '') : (S.me.kind === 'escalista' ? 'Monta a escala' : ''));
+  const backWho = inDirecao() ? `<button class="btn small" data-act="backPortal">Voltar</button>` : '';
+  $('#who').innerHTML = `<div class="avatar">${esc(av)}</div><div class="who-txt"><b>${esc(name)}</b><small>${esc(sub)}</small></div>${backWho}<button class="btn small" data-act="logout">Sair</button>`;
+  const sideSub = document.querySelector('.side-sub');
+  if (sideSub) sideSub.textContent = inDirecao() ? 'HMPGL · Direção' : 'HMPGL · Foz do Iguaçu';
   const bar = $('#envPill') && $('#envPill').closest('.topbar');
   if (REAL) { $('#envPill').textContent = ''; $('#envPill').hidden = true; if (bar) bar.classList.add('no-pill'); }
   else { $('#envPill').hidden = false; $('#envPill').textContent = 'Demonstração'; $('#envPill').className = 'env-pill'; if (bar) bar.classList.remove('no-pill'); }
@@ -857,6 +919,7 @@ function render() {
   try { $('#content').innerHTML = (S.loginWarn ? `<div class="callout warn">${esc(S.loginWarn)}</div>` : '') + fn(); }
   catch (e) { console.error(e); $('#content').innerHTML = `<div class="empty">Erro ao montar a tela: ${esc(e.message)}</div>`; }
   $('#sidebar').classList.remove('open');
+  if (window.HermesAvisosFonte && typeof window.HermesAvisosFonte.refresh === 'function') window.HermesAvisosFonte.refresh();
 }
 const PAGES = {};
 function demoBanner() { return REAL ? '' : `<div class="callout info small-callout"><b>Demonstração</b> · escalas reais de ${fmtMonth('2026-09')}, ${fmtMonth('2026-10')} e ${fmtMonth('2026-11')}, com cartão ponto de setembro. Para permitir trocas, a demo considera <b>hoje = 01/09/2026</b>.</div>`; }
@@ -2502,7 +2565,6 @@ function escPageHome() {
         <button class="btn" data-act="escGoConf">Conferir avisos</button>
         <button class="btn primary" data-act="escSalvar">Salvar</button>
         <button class="btn print-keep" data-act="escPrint">Exportar PDF / imprimir</button>
-        ${REAL && isMaster() ? '<button class="btn" data-act="nav" data-page="contratos">Verificar contratos</button>' : ''}
       </div>` : ''}
     </div>`;
 }
@@ -4675,7 +4737,7 @@ function ctrEditModal(id) {
 Object.assign(EscAct, {
   ctrSetYm: el => { S.tabs.ctrYm = el.value; return ensureMonth(el.value).then(() => render()); },
   ctrSetSec: el => { S.tabs.ctrSec = el.value; render(); },
-  ctrGoEscala: el => { const ym = el.dataset.ym; S.esc.month = ym; S.f.month = ym; S.esc.sectorId = el.dataset.setor; S.esc.escalaId = el.dataset.escala || null; S.esc.view = 'grid'; S.page = 'montar'; render(); window.scrollTo(0, 0); },
+  ctrGoEscala: el => { const ym = el.dataset.ym; S.esc.month = ym; S.f.month = ym; S.esc.sectorId = el.dataset.setor; S.esc.escalaId = el.dataset.escala || null; S.esc.view = 'grid'; S.page = 'montar'; if (inDirecao()) { S.gate = 'app'; history.replaceState(null, '', location.pathname + location.search); } showShell(); window.scrollTo(0, 0); },
   ctrAlertExport: () => { const ym = S.tabs.ctrYm || escYm(); const L = ctrSemContrato(ym, S.tabs.ctrSec || null);
     sheetExport([{ name: 'Médicos sem contrato', rows: L.map(e => ({ Mês: fmtMonth(ym), Médico: e.nome, Matrícula: e.matricula, Motivo: e.r.motivo, Detalhe: e.r.detalhe, Setores: [...e.setores].map(([s, n]) => `${secName(s)} (${n})`).join(', '), Plantões: e.n })) }], `medicos_sem_contrato_${ym}`); },
   ctrExport: () => { sheetExport(ctrExportSheets(), 'Contratos_Medicos_EscalaMed'); toast('Planilha exportada (abas Contratos, Médicos por contrato, Áreas x Setores).'); },
@@ -6520,7 +6582,7 @@ if (typeof EscAct !== 'undefined') {
   });
 }
 // ───────── eventos ─────────
-async function loginRun(fn) { S.login.error = null; try { await fn(); } catch (e) { console.warn(e); S.login.error = e.message || 'Falha na operação'; renderLogin(); } }
+async function loginRun(fn) { S.login.error = null; try { await fn(); } catch (e) { console.warn(e); S.login.error = e.message || 'Falha na operação'; if (S.gate === 'bruna-login' || S.gate === 'direcao-login') return renderStaffLogin(S.gate === 'direcao-login' ? 'direcao' : 'bruna'); renderLogin(); } }
 async function run(fn) { try { await fn(); } catch (e) { console.warn(e); toast(e.message || 'Falha na operação', true); } }
 const formObj = f => { const o = Object.fromEntries(new FormData(f).entries()); o.sectors = [...f.querySelectorAll('input[name=sector]:checked')].map(x => x.value); return o; };
 document.addEventListener('click', e => {
@@ -6634,10 +6696,15 @@ window.addEventListener('hashchange', () => {
   const rt = !REAL && location.hash.match(/redefinir=([a-z0-9]+)/i);
   if (rt) { S.me = null; S.login = { step: 'nova_senha', token: rt[1] }; demoSave(); return route(); }
   if (!S.me && inviteToken()) { document.body.classList.remove('portal-mode'); return renderLogin(); }
-  if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return;
-  S.gate = portalGate();
+  const g = portalGate();
+  if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) {
+    if (g === 'direcao' && S.gate !== 'direcao') { S.gate = 'direcao'; return route(); }
+    if (g === 'portal' && S.gate === 'direcao') { S.gate = 'portal'; return route(); }
+    return;
+  }
+  S.gate = g;
   route();
 });
-window.EscalaMed = { S, A, version: '4.24', filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.25', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
