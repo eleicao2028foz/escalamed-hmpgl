@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<base href="./">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#182946">
+<title>EscalaMed · prévia dos avisos do Hermes</title>
+<link rel="stylesheet" href="styles.css?v=20261129v419">
+<link rel="stylesheet" href="theme_foz.css?v=20261126v417">
+<link rel="stylesheet" href="theme_vidro.css?v=20261129v420">
+</head>
+<body>
+<div id="shell" class="shell">
+  <aside class="sidebar" id="sidebar">
+    <div class="glass-col">
+      <div class="side-head"><div class="logo"><span class="logo-icon"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5z" fill="currentColor"/></svg></span>Escala<span class="accent">Med</span></div><div class="side-sub">HMPGL · Foz do Iguaçu</div></div>
+      <nav id="nav">
+        <button class="nav-link active" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg></span><span class="nav-label">Painel</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></span><span class="nav-label">Escala</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m8 3-4 4 4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></svg></span><span class="nav-label">Trocas</span><span class="nav-count">3</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><span class="nav-label">Cartão ponto</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M14 3v5h5"/></svg></span><span class="nav-label">Contratos</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01"/><path d="M10.3 4.3 2.8 17a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/></svg></span><span class="nav-label">Eventos adversos</span><span class="nav-count">4</span></button>
+        <button class="nav-link" type="button"><span class="nav-ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/></svg></span><span class="nav-label">Relatório do mês</span></button>
+      </nav>
+      <div class="hermes" id="hermes" role="region" aria-label="Hermes">
+        <div class="hermes-avisos" id="hermesAvisosBar">
+          <button type="button" class="hermes-avisos-btn has-new" id="hermesAvisosBtn" aria-label="Ouvir avisos, 3 avisos novos" aria-pressed="false">
+            <svg class="hermes-avisos-ico hermes-avisos-ico-bell" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.2 17.5H8.8A3.8 3.8 0 0 1 5 13.7V11a7 7 0 0 1 14 0v2.7a3.8 3.8 0 0 1-3.8 3.8z"/><path d="M9.2 17.5v.3a2.8 2.8 0 0 0 5.6 0v-.3"/><path d="M12 4.2V3"/></svg>
+            <svg class="hermes-avisos-ico hermes-avisos-ico-stop" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+            <span class="hermes-avisos-badge" id="hermesAvisosBadge">3</span>
+          </button>
+          <label class="hermes-avisos-label" id="hermesAvisosLabel" for="hermesAvisosBtn">Ouvir avisos</label>
+        </div>
+        <div class="hermes-visor" id="hermesVisor" data-state="idle" aria-hidden="true">
+          <div class="hermes-screen">
+            <div class="hermes-face">
+              <div class="hermes-brow-row">
+                <span class="hermes-brow left"></span>
+                <span class="hermes-brow right"></span>
+              </div>
+              <div class="hermes-eye-row">
+                <span class="hermes-eye"><i class="hermes-pupil"></i></span>
+                <span class="hermes-eye"><i class="hermes-pupil"></i></span>
+              </div>
+              <span class="hermes-nose"></span>
+              <span class="hermes-mouth"></span>
+            </div>
+          </div>
+        </div>
+        <p class="hermes-status" id="hermesStatus" hidden></p>
+        <div class="hermes-row" id="hermesRow">
+          <button type="button" class="hermes-mic" id="hermesMic" aria-label="Falar com o Hermes" aria-pressed="false">
+            <svg class="hermes-ico hermes-ico-mic" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z"/><path d="M19 11a7 7 0 0 1-14 0"/><path d="M12 18v3"/></svg>
+            <svg class="hermes-ico hermes-ico-stop" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></svg>
+            <span class="hermes-mic-label" id="hermesMicLabel">Toque para falar</span>
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="side-rail" aria-hidden="true"><span class="side-rail-label">MENU</span></div>
+  </aside>
+  <div class="main">
+    <aside id="hermesPostit" class="hermes-postit hermes-postit-lugar-topo" hidden aria-label="Avisos do Hermes">
+      <button type="button" class="hermes-postit-fab" id="hermesPostitFab" hidden aria-label="Abrir avisos">
+        <span class="hermes-postit-fab-n" id="hermesPostitFabN"></span>
+      </button>
+      <div class="hermes-postit-card" id="hermesPostitCard">
+        <div class="hermes-postit-tabs" id="hermesPostitTabs" role="tablist" aria-label="Avisos"></div>
+        <div class="hermes-postit-folha" id="hermesPostitFolha">
+          <p class="hermes-postit-texto" id="hermesPostitTexto"></p>
+          <button type="button" class="hermes-postit-resolvido" id="hermesPostitResolvido">Resolvido ✓</button>
+        </div>
+      </div>
+    </aside>
+    <header id="docTop" class="doc-top"></header>
+    <header class="topbar"><div class="topbar-glass"><button id="menuBtn" class="icon-btn menu-btn" aria-label="Menu"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg></button><div class="crumb">EscalaMed <span>/</span> <b id="crumb">Painel</b></div><span id="envPill" class="env-pill">Prévia</span><div class="who" id="who"><div class="avatar">DT</div><div class="who-txt"><b>Diretoria Técnica</b><small>HMPGL</small></div></div></div></header>
+    <main id="content" class="content">
+      <div class="page-head">
+        <div>
+          <span class="eyebrow">Competência</span>
+          <h1>Painel</h1>
+          <p class="desc">Novembro de 2026 · visão geral da escala vigente e das trocas (dados fictícios para prévia visual)</p>
+        </div>
+        <div class="head-actions">
+          <button class="btn" type="button">Novembro 2026</button>
+          <button class="btn primary" type="button">Abrir escala</button>
+        </div>
+      </div>
+      <div class="kpis" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;margin-bottom:16px">
+        <div class="kpi"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Médicos no cadastro</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">128</div><div class="muted small">96 com conta ativa</div></div>
+        <div class="kpi"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Plantões / sobreavisos</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">842</div><div class="muted small">610 plantões · 232 sobreavisos</div></div>
+        <div class="kpi warn"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Alterados vs. original</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">13</div><div class="muted small">trocas já aplicadas</div></div>
+        <div class="kpi warn"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Trocas a revisar</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">3</div><div class="muted small">mensagens do grupo</div></div>
+        <div class="kpi warn"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Eventos adversos</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">4</div><div class="muted small">ainda sem vínculo</div></div>
+        <div class="kpi"><div class="k" style="font-size:11px;font-weight:800;color:var(--sub)">Contratos vigentes</div><div class="kpi-n" style="font-size:22px;font-weight:900;letter-spacing:-.6px;margin-top:4px">54</div><div class="muted small">2 vencendo no mês</div></div>
+      </div>
+      <div class="card">
+        <div class="card-head" style="display:flex;justify-content:space-between;align-items:center;padding:16px 18px 8px">
+          <h2 style="margin:0;font-size:16px">Trocas recentes · novembro</h2>
+          <button class="btn" type="button">Ver todas</button>
+        </div>
+        <div class="table-wrap">
+          <table class="tbl">
+            <thead><tr><th>Data</th><th>Horário</th><th>Setor</th><th>De</th><th>Para</th><th>Status</th></tr></thead>
+            <tbody>
+              <tr><td>qua 25/11</td><td>19h–07h</td><td>Ortopedia PS</td><td>Médico A</td><td>Médico B</td><td><span class="tag green">conferida</span></td></tr>
+              <tr><td>qui 26/11</td><td>07h–13h</td><td>Pediatria</td><td>Médica C</td><td>Médica D</td><td><span class="tag green">conferida</span></td></tr>
+              <tr><td>qui 26/11</td><td>13h–19h</td><td>PS Trauma</td><td>Médico E</td><td>Médica F</td><td><span class="tag green">conferida</span></td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+</div>
+<div id="hermesLeitura" class="hermes-leitura" hidden>
+  <button type="button" class="hermes-leitura-backdrop" id="hermesLeituraBackdrop" tabindex="-1" aria-label="Fechar aviso"></button>
+  <figure class="hermes-leitura-papel" id="hermesLeituraPapel" role="dialog" aria-modal="true" aria-labelledby="hermesLeituraTexto">
+    <button type="button" class="hermes-leitura-fechar" id="hermesLeituraFechar" aria-label="Fechar aviso">×</button>
+    <svg class="hermes-leitura-fita" viewBox="0 0 80 24" width="80" height="24" aria-hidden="true">
+      <rect x="4" y="4" width="72" height="14" rx="1.5" fill="#f7e6a1" fill-opacity=".82" transform="rotate(-8 40 12)"/>
+    </svg>
+    <p class="hermes-leitura-texto" id="hermesLeituraTexto"></p>
+    <button type="button" class="hermes-leitura-resolvido" id="hermesLeituraResolvido">Resolvido ✓</button>
+  </figure>
+</div>
+<script>
+  // Dados fictícios só para a prévia de layout (sem nomes reais, sem login).
+  try { localStorage.removeItem('escalamed.hermesAvisosResolvidos'); } catch (e) {}
+  window.EscalaMed = {
+    version: '4.18',
+    S: {
+      data: {
+        whatsapp: [
+          { id: 'w1', status: 'a_revisar' },
+          { id: 'w2', status: 'a_revisar' },
+          { id: 'w3', status: 'importada' }
+        ],
+        schedules: [{ id: 's-nov', month_ref: '2026-11', status: 'published' }],
+        shifts: [{ id: 'p1', starts_at: '2026-11-01T07:00:00-03:00', _month: '2026-11' }],
+        contracts: [
+          { id: 'c1', fim: null }, { id: 'c2', fim: '' },
+          { id: 'c3', fim: '2026-01-15' }, { id: 'c4', fim: '2026-10-01' }, { id: 'c5', fim: '2025-12-31' }
+        ]
+      }
+    }
+  };
+</script>
+<script src="hermes-avisos.js?v=20261129v420"></script>
+<script src="hermes-avatar.js?v=20261129v6r" defer></script>
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var lugar = q.get('lugar') || 'topo';
+    if (window.HermesAvisosFonte && window.HermesAvisosFonte.setLugar) {
+      window.HermesAvisosFonte.setLugar(lugar);
+    }
+    window.addEventListener('load', function () {
+      if (window.HermesAvisosFonte) window.HermesAvisosFonte.refresh();
+      
+    });
+  })();
+</script>
+</body>
+</html>

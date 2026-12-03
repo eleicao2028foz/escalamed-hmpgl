@@ -4,7 +4,7 @@
    - Tolerância de 15 min para atraso e saída antecipada.
    - Sobreaviso não é cobrado; marcações nesse período são apenas informativas. */
 (function (g) {
-  const MIN = 60000, WIN = 120 * MIN;
+  const MIN = 60000, WIN = 120 * MIN, GAP = MIN; // GAP = 1 min: 23:59 conta como 24:00
   const ms = t => new Date(t).getTime();
   const pad = n => String(n).padStart(2, '0');
   const hm = t => { const d = new Date(t); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
@@ -40,7 +40,7 @@
       const blocks = [];
       for (const x of pres) {
         const last = blocks[blocks.length - 1];
-        if (last && x.b[0] <= last.end) { last.end = Math.max(last.end, x.b[1]); last.items.push(x.s); }
+        if (last && x.b[0] <= last.end + GAP) { /* v4.27: 19:00–23:59 + 00:00–07:00 = um bloco só */ last.end = Math.max(last.end, x.b[1]); last.items.push(x.s); }
         else blocks.push({ start: x.b[0], end: x.b[1], items: [x.s] });
       }
       for (const bl of blocks) {

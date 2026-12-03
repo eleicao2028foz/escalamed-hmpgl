@@ -1199,6 +1199,7 @@ PAGES.whatsapp = () => {
      <td class="nowrap"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? ` <button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && w.entra_doctor_id ? '' : 'disabled'}>Aplicar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
     <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai, no mesmo dia e horário, na escala carregada.</p>`;
 };
+// v4.27: plantões noturnos 19:00–07:00 de novembro divididos em 19:00–23:59 + 00:00–07:00 (23:59 conta como 24:00; blocos contíguos toleram 1 min).
 // v4.26: a Bruna também corrige data e horário da troca (início/fim em HH:MM; fim menor que o início = dia seguinte).
 function waHorarioParse(h) {
   const m = /^\s*(\d{1,2}):(\d{2})\s*[-–—]\s*(\d{1,2}):(\d{2})\s*$/.exec(String(h || ''));
