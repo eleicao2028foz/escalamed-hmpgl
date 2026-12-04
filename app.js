@@ -105,6 +105,8 @@ const isEscalista = () => S.me?.kind === 'escalista' || S.me?.kind === 'master';
 // v4.28: na área da Bruna ela só sobe os arquivos e vê a escala; o sistema organiza, confere e publica.
 // v4.30: Trocas do WhatsApp — Salvar revisão confirma o que gravou; Aplicar explica o motivo quando não acha o plantão (não sobrescreve a observação da revisão).
 // v4.31: Contratos e Relatório do mês voltam à área administrativa (tinham ido para a Direção na v4.25); o botão e os títulos “BRUNA” passam a “ADMINISTRATIVO”.
+// v4.32: plantão com troca aplicada ganha o selo “troca” ao lado do nome no Ver escala e na impressão (PDF), com tooltip de quem saiu.
+// v4.32: Trocas do WhatsApp — Revisar (volta para Prontas; se já aplicada, a escala não é desfeita) e Problema (aba nova).
 // v4.29: depois de publicada, ela pode editar no próprio Ver escala (Editar → Salvar alterações / Cancelar).
 // Produção: MASTER (e qualquer escalista) fora da Direção. Demonstração: login da Bruna (escalista). O MASTER da demo continua com a montagem manual.
 function brunaSobeEVe() { return !inDirecao() && isEscalista() && (REAL || S.me?.kind === 'escalista'); }
@@ -124,6 +126,91 @@ const months = () => {
   return [...set].sort();
 };
 const changed = s => s.original_doctor_id && s.original_doctor_id !== s.doctor_id;
+// v4.32: selo “troca” no Ver escala e na impressão. A escala publicada guarda o titular original em original_doctor_id (imutável depois da 1ª publicação); o vigente é doctor_id. O histórico (shift_assignments) e as trocas aplicadas, quando existem, entram só no tooltip.
+function escTrocaInfo(s) {
+  if (!s || !changed(s)) return null;
+  const saiu = docName(s.original_doctor_id) || '—';
+  const h = (IDX.hist[s.id] || []).slice(-1)[0];
+  const sw = (h?.swap_id && IDX.swap.get(h.swap_id)) || (S.data.swaps || []).filter(x => x.status === 'completed' && (x.shift_from_id === s.id || x.shift_to_id === s.id)).sort((a, b) => ms(b.completed_at) - ms(a.completed_at))[0];
+  const wa = (S.data.whatsapp || []).find(w => w.status === 'aplicada' && (w.shift_id === s.id || (h && w.swap_id && w.swap_id === h.swap_id)));
+  let origemTxt = '';
+  if (h?.motivo === 'edicao_master' && !sw && !wa) origemTxt = 'editado na escala';
+  else if (sw?.origin === 'whatsapp' || wa || h?.motivo === 'whatsapp') origemTxt = 'troca do WhatsApp';
+  else if (sw || h?.motivo === 'troca') origemTxt = 'troca no app';
+  const title = 'Saiu: ' + saiu + (origemTxt ? ' · ' + origemTxt : '');
+  return { saiu, origemTxt, title };
+}
+function escTrocaDaCelula(a) {
+  if (!a) return null;
+  const s = a.shiftId ? shiftById(a.shiftId) : null;
+  if (s) return escTrocaInfo(s);
+  if (a.originalDoctorId && a.doctorId && a.originalDoctorId !== a.doctorId) {
+    const saiu = docName(a.originalDoctorId) || '—';
+    return { saiu, origemTxt: '', title: 'Saiu: ' + saiu };
+  }
+  return null;
+}
+function trocaMarkHtml(info) {
+  if (!info) return '';
+  return ` <span class="troca-mark" title="${esc(info.title)}">troca</span>`;
+}
+function waIntervalo(w) {
+  let a = validMs(w.starts_at), b = validMs(w.ends_at);
+  if (a != null && b != null) return [a, b];
+  const dia = w.data_plantao ? String(w.data_plantao).slice(0, 10) : (w.starts_at ? String(w.starts_at).slice(0, 10) : '');
+  const hr = waHorarioParse(w.horario);
+  if (!dia || !hr.ini) return null;
+  a = Date.parse(dia + 'T' + hr.ini + ':00-03:00');
+  b = Date.parse(dia + 'T' + (hr.fim || hr.ini) + ':00-03:00');
+  if (hr.fim && hr.fim <= hr.ini) b += 864e5;
+  if (!Number.isFinite(a)) return null;
+  return [a, Number.isFinite(b) ? b : a + 36e5];
+}
+function escProblemaTitle(w) {
+  const sai = typeof waPerson === 'function' ? waPerson(w, 'sai') : (docName(w.sai_doctor_id) || w.sai_texto || '—');
+  const entra = typeof waPerson === 'function' ? waPerson(w, 'entra') : (docName(w.entra_doctor_id) || w.entra_texto || '—');
+  const quando = ((typeof waPlantaoData === 'function' ? waPlantaoData(w) : '') + (w.horario ? ' ' + w.horario : '')).trim();
+  const setor = (typeof waSafeText === 'function' ? waSafeText(w.setor_texto || '') : (w.setor_texto || '')).trim();
+  return 'Problema no WhatsApp: ' + sai + ' → ' + entra + (quando ? ' · ' + quando : '') + (setor ? ' · ' + setor : '') + '. A troca não foi aplicada; quem já estava no plantão permanece.';
+}
+function escProblemaCaiNoPlantao(w, ctx) {
+  const s = ctx.shift, a = ctx.assignment;
+  if (w.shift_id && s && String(w.shift_id) === String(s.id)) return true;
+  const iv = waIntervalo(w);
+  let overlap = false;
+  if (s && iv) overlap = ms(s.starts_at) < iv[1] && ms(s.ends_at) > iv[0];
+  else if (iv && ctx.dia && ctx.start) {
+    const cs = Date.parse(ctx.dia + 'T' + ctx.start + ':00-03:00');
+    let ce = Date.parse(ctx.dia + 'T' + (ctx.end || ctx.start) + ':00-03:00');
+    if (ctx.end && ctx.end <= ctx.start) ce += 864e5;
+    overlap = Number.isFinite(cs) && cs < iv[1] && (Number.isFinite(ce) ? ce : cs + 36e5) > iv[0];
+  }
+  if (!overlap) return false;
+  const setN = normTxt(w.setor_texto || w.especialidade || '');
+  const secN = normTxt(secName(ctx.sectorId) || '');
+  const secOk = !setN || !secN || secN.includes(setN) || setN.includes(secN) || setN.split(/[^a-z0-9]+/).filter(tok => tok.length >= 3).some(tok => secN.includes(tok) || tok.includes(secN));
+  const docs = [w.sai_doctor_id, w.entra_doctor_id].filter(Boolean);
+  const docOk = !!(a && (docs.includes(a.doctorId) || docs.includes(a.originalDoctorId)));
+  if (!secOk && !docOk && setN) return false;
+  return true;
+}
+function escProblemaDaCelula(a, ym, sectorId, day, t) {
+  const list = (S.data.whatsapp || []).filter(w => w.status === 'problema');
+  if (!list.length || !a) return null;
+  const s = a.shiftId ? shiftById(a.shiftId) : null;
+  const dia = (s && String((typeof dayKey === 'function' ? dayKey(s.starts_at) : s.starts_at) || '').slice(0, 10)) || (ym && day ? ym + '-' + String(day).padStart(2, '0') : '');
+  const start = s ? fmtH(s.starts_at) : (t && t.start);
+  const end = s ? fmtH(s.ends_at) : (t && t.end);
+  const sid = (s && s.sector_id) || sectorId;
+  const hits = list.filter(w => escProblemaCaiNoPlantao(w, { shift: s, assignment: a, dia, start, end, sectorId: sid }));
+  if (!hits.length) return null;
+  return { title: hits.map(escProblemaTitle).join(' ') };
+}
+function problemaMarkHtml(info) {
+  if (!info) return '';
+  return ` <span class="problema-mark" title="${esc(info.title)}">P</span>`;
+}
+
 const docLabel = (id, opts = {}) => { const d = doc(id); if (!d) return '—'; return esc(d.name) + (opts.mat && d.matricula ? ` <span class="muted">· ${esc(d.matricula)}</span>` : ''); };
 const TYPE_ICON = { 'Plantão': '●', 'Sobreaviso': '◌', 'Visita': '◇' };
 
@@ -134,9 +221,21 @@ function seedToData() {
   const fix = o => ({ ...o, starts_at: localToIso(o.starts_at), ends_at: localToIso(o.ends_at) });
   const doctors = S0.doctors.map(d => ({ ...d, sector_ids: [...(d.sector_ids || [])] }));
   const byMat = Object.fromEntries(doctors.map(d => [d.matricula, d]));
-  const shifts = S0.shifts.map(s => ({ ...fix(s), original_doctor_id: s.doctor_id, changed_at: null }));
+  const shifts = S0.shifts.map(s => ({ ...fix(s), original_doctor_id: s.original_doctor_id || s.doctor_id, changed_at: s.changed_at || null }));
   const t0 = Date.parse('2026-08-28T10:00:00-03:00');
   const iso = (dt) => new Date(dt).toISOString();
+  // v4.32: na demo, a troca já aplicada de Urologia 13–15/11 (Jorge Lucas → Michel Cotait Neto) fica refletida, como no mês publicado.
+  const history = [];
+  const tUro = '2026-11-16T12:00:00.000-03:00';
+  shifts.forEach(s => {
+    const dia = String(s.starts_at || '').slice(0, 10);
+    if (s.sector_id === 'sec24' && s.doctor_id === 'm125' && dia >= '2026-11-13' && dia <= '2026-11-15') {
+      s.original_doctor_id = 'm125';
+      s.doctor_id = 'm5';
+      s.changed_at = tUro;
+      history.push({ shift_id: s.id, from: 'm125', to: 'm5', swap_id: null, motivo: 'whatsapp', changed_by_name: 'demonstração', changed_at: tUro });
+    }
+  });
   const acc = (key, mat, email) => ({ user_id: 'u-' + key, email, role: 'doctor', doctor_id: byMat[mat].id, bound_at: iso(t0), bound_via: 'Primeiro acesso aprovado (exemplo da demo)' });
   const accounts = [
     { user_id: 'u-master', email: 'coordenacao.demo@exemplo.com', role: 'master', doctor_id: null },
@@ -149,12 +248,39 @@ function seedToData() {
     fonte: S0.fonte, dadosAte: S0.dadosAte, geradoEm: S0.geradoEm,
     units: S0.units, sectors: S0.sectors, escalas: (S0.escalas || []).map(e => ({ ...e })), doctors, schedules: S0.schedules.map(s => ({ ...s })), shifts,
     punches: S0.punches.map(p => ({ doctorId: p.doctor_id, ts: localToIso(p.ts) })),
-    whatsapp: S0.whatsapp.map(w => ({ ...fix(w), status: w.sai_doctor_id && w.entra_doctor_id ? w.status : 'a_revisar' })),
+    whatsapp: (() => {
+      const list = S0.whatsapp.map(w => ({ ...fix(w), status: w.sai_doctor_id && w.entra_doctor_id ? w.status : 'a_revisar' }));
+      const waUti = list.find(w => w.id === 'wa1');
+      if (waUti) {
+        waUti.status = 'problema';
+        waUti.observacao = [waUti.observacao, 'exemplo da demo: marcada como problema (não aplicada)'].filter(Boolean).join(' · ');
+      }
+      list.push({
+        id: 'wa-problema-uro13',
+        data_plantao: '2026-11-13',
+        horario: '19:00-07:00',
+        starts_at: localToIso('2026-11-13T19:00'),
+        ends_at: localToIso('2026-11-14T07:00'),
+        setor_texto: 'UROLOGIA',
+        especialidade: 'Urologia',
+        sai_texto: 'Jorge Lucas de Sousa Torres Lima',
+        entra_texto: 'troca com problema (exemplo da demo)',
+        sai_doctor_id: 'm125',
+        entra_doctor_id: null,
+        match_sai: 'alta',
+        autor: 'demonstração',
+        mensagem_em: '16/11/2026 10:00',
+        texto_original: 'Exemplo da demo: troca com problema no plantão de Urologia 13/11 19:00–07:00. Não aplicada.',
+        status: 'problema',
+        observacao: 'exemplo da demo: problema (não aplicada)'
+      });
+      return list;
+    })(),
     naoResolvidos: S0.naoResolvidos || [],
     contracts: (S0.contracts || []).map(c => ({ ...c })), contractDoctors: (S0.contract_doctors || []).map(x => ({ ...x, lotes: x.lotes.map(l => ({ ...l })) })),
     fonteContratos: S0.fonteContratos || null,
     ctrAreas: (S0.ctr_areas || []).map(a => ({ ...a, sector_ids: [...(a.sector_ids || [])] })), ctrLinks: (S0.ctr_links || []).map(l => ({ ...l })), ctrModelo: S0.ctr_modelo || null,
-    swaps: [], requests, invites: [], history: [], audit: [], accounts,
+    swaps: [], requests, invites: [], history, audit: [], accounts,
     notifications: requests.map(r => ({ id: rid('n'), user_id: 'u-master', title: 'Primeiro acesso aguardando aprovação', message: `${r.name} (matrícula ${r.matricula}) criou o acesso com o e-mail ${r.email}.`, read_at: null, created_at: r.created_at })),
     settings: { approval_required: false, first_access_approval: false, diretor_tecnico: ((S0.settings || {}).diretor_tecnico) || 'Dra. Barbara Castro', coordenadores: {} },
     lookups: [], eventosAdversos: evSeedDemo()
@@ -284,7 +410,11 @@ async function realLoad() {
   doctors.forEach(d => (d.sector_ids = secs[d.id] || []));
   const extra = master ? await Promise.all([fetchAll('profiles'), fetchAll('registration_requests', q => q.order('created_at', { ascending: false })), fetchAll('invites', q => q.order('created_at', { ascending: false })),
     fetchAll('whatsapp_swaps', q => q.order('starts_at')), fetchAll('audit_log', q => q.order('created_at', { ascending: false }).limit(1000)), fetchAll('shift_assignments', q => q.order('changed_at')), fetchAll('eventos_adversos', q => q.order('data_evento'))]) : [[], [], [], [], [], [], []];
-  const [profiles, requests, invites, whatsapp, auditLog, history, eventosAdversos] = extra;
+  let [profiles, requests, invites, whatsapp, auditLog, history, eventosAdversos] = extra;
+  if (!master && staff) {
+    try { whatsapp = await fetchAll('whatsapp_swaps', q => q.order('starts_at')); }
+    catch (e) { console.warn('trocas do WhatsApp indisponíveis nesta sessão (o P de problema no Ver escala precisa dessa leitura):', e.message); }
+  }
   // contratos: RLS deixa MASTER e escalista lerem (contracts, contract_doctors, contract_doctor_sectors + v4.1)
   const [contracts, cds, cdss] = staff ? await Promise.all([fetchAll('contracts'), fetchAll('contract_doctors'), fetchAll('contract_doctor_sectors')]) : [[], [], []];
   const lotes = cdss.reduce((m, x) => ((m[x.contract_id + '|' + x.doctor_id] = m[x.contract_id + '|' + x.doctor_id] || []).push({ lote: x.lote, sector_id: x.sector_id, coordenacao: x.coordenacao }), m), {});
@@ -1111,8 +1241,9 @@ function masterTrocas() {
 function tabs(key, list) { const cur = S.tabs[key] || list[0][0]; return `<div class="tabs">${list.map(([k, l, n]) => `<button class="${cur === k ? 'on' : ''}" data-act="tab" data-key="${key}" data-v="${k}">${esc(l)}${n !== undefined ? ` <b>${n}</b>` : ''}</button>`).join('')}</div>`; }
 
 // ───────── MASTER: WhatsApp ─────────
-const WA_TAB_LABEL = { todas: 'Todas', importada: 'Prontas para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicadas', descartada: 'Descartadas' };
-const WA_PRINT_ST = { importada: 'Pronta para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicada', descartada: 'Descartada' };
+const WA_TAB_LABEL = { todas: 'Todas', importada: 'Prontas para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicadas', descartada: 'Descartadas', problema: 'Problemas' };
+const WA_PRINT_ST = { importada: 'Pronta para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicada', descartada: 'Descartada', problema: 'Problema' };
+const WA_ST_TAG = { importada: ['Pronta', 'blue'], a_revisar: ['A revisar', 'orange'], aplicada: ['Aplicada', 'green'], descartada: ['Descartada', 'gray'], problema: ['Problema', 'red'] };
 const waWhen = w => w.starts_at || w.data_plantao;
 function waSafeText(s) {
   return String(s || '')
@@ -1126,7 +1257,7 @@ function waMonthsAvail() {
 function waFiltered(status, mes) {
   const t = status === undefined ? (S.tabs.wa || 'todas') : status;
   const m = mes === undefined ? (S.f.waMes || '') : mes;
-  return (S.data.whatsapp || []).filter(w => (t === 'todas' || w.status === t) && (!m || monthOf(waWhen(w)) === m))
+  return (S.data.whatsapp || []).filter(w => (t === 'problema' ? w.status === 'problema' : t === 'todas' ? w.status !== 'problema' : w.status === t) && (!m || monthOf(waWhen(w)) === m))
     .sort((a, b) => (validMs(waWhen(a)) || 0) - (validMs(waWhen(b)) || 0));
 }
 function waPerson(w, side) {
@@ -1183,16 +1314,19 @@ PAGES.whatsapp = () => {
   const base = mes ? W.filter(w => monthOf(waWhen(w)) === mes) : W;
   const list = waFiltered();
   const cf = c => c ? tag(CONF[c]?.[0] || c, CONF[c]?.[1] || 'gray') : '';
+  const reviewable = list.filter(w => w.status && w.status !== 'importada');
   const actions = `<label class="wa-mes-lab">Mês <select data-f="waMes" aria-label="Mês do relatório">${opt('', 'Todos os meses', mes)}${monthsAvail.map(m => opt(m, fmtMonth(m), mes)).join('')}</select></label>
+      ${reviewable.length ? `<button class="btn" data-act="waRevisarTodas" title="Volta as trocas desta aba para Prontas para aplicar. Se alguma já estiver aplicada, a escala não é desfeita.">Revisar todas</button>` : ''}
       <button class="btn" data-act="printTrocas">Imprimir relatório</button>`;
   return header('Trocas do WhatsApp', 'Histórico importado do grupo (somente leitura). Cada mensagem pode ser aplicada à escala vigente quando a escala daquele mês estiver carregada; a original não muda.', actions) +
-    tabs('wa', [['todas', 'Todas', base.length], ['importada', 'Prontas para aplicar', base.filter(w => w.status === 'importada').length], ['a_revisar', 'A revisar', base.filter(w => w.status === 'a_revisar').length], ['aplicada', 'Aplicadas', base.filter(w => w.status === 'aplicada').length], ['descartada', 'Descartadas', base.filter(w => w.status === 'descartada').length]]) +
+    tabs('wa', [['todas', 'Todas', base.filter(w => w.status !== 'problema').length], ['importada', 'Prontas para aplicar', base.filter(w => w.status === 'importada').length], ['a_revisar', 'A revisar', base.filter(w => w.status === 'a_revisar').length], ['aplicada', 'Aplicadas', base.filter(w => w.status === 'aplicada').length], ['descartada', 'Descartadas', base.filter(w => w.status === 'descartada').length], ['problema', 'Problemas', base.filter(w => w.status === 'problema').length]]) +
     `<div class="table-wrap"><table class="tbl"><thead><tr><th>Plantão</th><th>Setor (mensagem)</th><th>Sai</th><th>Entra</th><th>Status</th><th></th></tr></thead><tbody>${list.map(w => `<tr><td>${esc(waPlantaoData(w))}<div class="muted small">${esc(w.horario || '')}</div></td><td>${esc(w.setor_texto || '')}<div class="muted small">${esc(w.especialidade || '')}</div></td>
      <td>${esc(w.sai_texto)}<div class="small">${w.sai_doctor_id ? '→ ' + esc(docName(w.sai_doctor_id)) + ' ' + cf(w.match_sai || 'alta') : tag('não identificado', 'red')}</div></td><td>${esc(w.entra_texto)}<div class="small">${w.entra_doctor_id ? '→ ' + esc(docName(w.entra_doctor_id)) + ' ' + cf(w.match_entra || 'alta') : tag('não identificado', 'red')}</div></td>
-     <td>${tag(...({ importada: ['Pronta', 'blue'], a_revisar: ['A revisar', 'orange'], aplicada: ['Aplicada', 'green'], descartada: ['Descartada', 'gray'] }[w.status] || [w.status || '—', 'gray']))}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
-     <td class="nowrap"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? ` <button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && w.entra_doctor_id ? '' : 'disabled'}>Aplicar</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
-    <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai, no mesmo dia e horário, na escala carregada.</p>`;
+     <td>${tag(...(WA_ST_TAG[w.status] || [w.status || '—', 'gray']))}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
+     <td class="nowrap"><div class="wa-acoes"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? `<button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && w.entra_doctor_id ? '' : 'disabled'}>Aplicar</button>` : ''}${w.status !== 'importada' ? `<button class="btn small" data-act="waRevisar" data-id="${w.id}" title="${w.status === 'aplicada' ? 'Volta para Prontas. A escala aplicada não é desfeita.' : 'Volta para Prontas para aplicar'}">Revisar</button>` : ''}${w.status !== 'problema' ? `<button class="btn small danger" data-act="waProblema" data-id="${w.id}" title="Move para a aba Problemas, para as que não têm como consertar">Problema</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
+    <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai, no mesmo dia e horário, na escala carregada. Revisar devolve a troca para Prontas; se ela já estiver aplicada, a escala não é desfeita.</p>`;
 };
+
 // v4.27: plantões noturnos 19:00–07:00 de novembro divididos em 19:00–23:59 + 00:00–07:00 (23:59 conta como 24:00; blocos contíguos toleram 1 min).
 // v4.26: a Bruna também corrige data e horário da troca (início/fim em HH:MM; fim menor que o início = dia seguinte).
 function waHorarioParse(h) {
@@ -1664,6 +1798,73 @@ A.waSave = async (id, sai, entra, o = {}) => {
   Object.assign(w, patch, { match_sai: sai ? 'manual' : null, match_entra: entra ? 'manual' : null });
   audit('WHATSAPP_REVIEWED', `Mensagem revisada: ${w.sai_texto} → ${w.entra_texto}${c.mudouHor ? ' · horário ' + c.horOld + ' → ' + c.horNew : ''}${c.mudouData ? ' · data ' + c.dataOld + ' → ' + c.dataNew : ''}`);
   return done(msgOk);
+};
+function waQuando() {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date());
+}
+async function waPatchStatus(id, status, opts = {}) {
+  const w = S.data.whatsapp.find(x => String(x.id) === String(id));
+  if (!w) throw new Error('Troca não encontrada.');
+  const patch = { status };
+  if (opts.observacao != null) patch.observacao = String(opts.observacao).slice(0, 500);
+  if (REAL) {
+    const { data, error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id).select('id');
+    if (error) {
+      if (status === 'problema' && (error.code === '23514' || /check constraint|whatsapp_swaps_status/i.test(error.message || ''))) {
+        throw new Error('O banco ainda não aceita o status “problema”. Rode a migração em migracao_wa_problema_20261204/aplicar.sql.');
+      }
+      throw new Error(error.message);
+    }
+    if (!data || !data.length) throw new Error('Não consegui gravar: o banco não alterou nenhuma linha (sessão vencida ou sem permissão). Entre de novo e tente outra vez.');
+    return;
+  }
+  Object.assign(w, patch);
+}
+function waConfirmRevisar(list) {
+  const n = list.length, ap = list.filter(w => w.status === 'aplicada').length;
+  if (!n) return false;
+  if (n === 1 && ap) {
+    return confirm('Esta troca já foi aplicada na escala. Voltá-la para Prontas para aplicar NÃO desfaz a escala: o médico que entrou continua no plantão. Para desfazer a escala, edite no Ver escala.\n\nSó muda o status da troca. Continuar?');
+  }
+  if (n === 1) return confirm('Voltar esta troca para Prontas para aplicar?');
+  if (ap) {
+    return confirm('Vou voltar ' + n + ' trocas desta aba para Prontas para aplicar.\n\n' + ap + (ap === 1 ? ' delas já foi aplicada' : ' delas já foram aplicadas') + ' na escala. O status muda, mas a escala NÃO é desfeita: quem entrou no plantão continua. Para desfazer a escala, edite no Ver escala.\n\nContinuar?');
+  }
+  return confirm('Voltar ' + n + ' trocas desta aba para Prontas para aplicar?');
+}
+A.waRevisar = async id => {
+  const w = S.data.whatsapp.find(x => String(x.id) === String(id));
+  if (!w) throw new Error('Troca não encontrada.');
+  if (w.status === 'importada') return done('Esta troca já está em Prontas para aplicar.');
+  if (!waConfirmRevisar([w])) return;
+  const eraAplicada = w.status === 'aplicada';
+  const bits = [w.observacao, eraAplicada ? ('volta para pronta em ' + waQuando() + ' (escala não desfeita)') : null].filter(Boolean);
+  await waPatchStatus(id, 'importada', { observacao: bits.join(' · ') || null });
+  audit('WHATSAPP_REOPENED', 'Troca voltou para Prontas para aplicar' + (eraAplicada ? ' (escala não desfeita)' : ''));
+  return done(eraAplicada ? 'Voltou para Prontas. A escala não foi desfeita.' : 'Voltou para Prontas para aplicar.');
+};
+A.waRevisarTodas = async () => {
+  const list = waFiltered().filter(w => w.status && w.status !== 'importada');
+  if (!list.length) return done('Nenhuma troca desta aba precisa voltar para Prontas.');
+  if (!waConfirmRevisar(list)) return;
+  const quando = waQuando(), ap = list.filter(w => w.status === 'aplicada').length;
+  for (const w of list) {
+    const bits = [w.observacao, w.status === 'aplicada' ? ('volta para pronta em ' + quando + ' (escala não desfeita)') : null].filter(Boolean);
+    await waPatchStatus(w.id, 'importada', { observacao: bits.join(' · ') || w.observacao || null });
+  }
+  audit('WHATSAPP_REOPENED', list.length + ' trocas voltaram para Prontas' + (ap ? ' (' + ap + ' aplicadas: escala não desfeita)' : ''));
+  return done(ap ? (list.length + ' trocas voltaram para Prontas. A escala das que já estavam aplicadas não foi desfeita.') : (list.length + ' trocas voltaram para Prontas para aplicar.'));
+};
+A.waProblema = async id => {
+  const w = S.data.whatsapp.find(x => String(x.id) === String(id));
+  if (!w) throw new Error('Troca não encontrada.');
+  if (w.status === 'problema') return done('Esta troca já está em Problemas.');
+  const eraAplicada = w.status === 'aplicada';
+  if (!confirm('Mover esta troca para Problemas? Use esta aba para as que não têm como consertar. Ela sai da fila de aplicação.' + (eraAplicada ? '\n\nSe ela já foi aplicada, a escala não é desfeita.' : ''))) return;
+  const bits = [w.observacao, 'marcada como problema em ' + waQuando()].filter(Boolean);
+  await waPatchStatus(id, 'problema', { observacao: bits.join(' · ') });
+  audit('WHATSAPP_PROBLEM', 'Troca movida para Problemas');
+  return done(eraAplicada ? 'Foi para Problemas. A escala aplicada não foi desfeita.' : 'Foi para a aba Problemas.');
 };
 A.waDiscard = async id => {
   if (REAL) { const { error } = await S.sb.from('whatsapp_swaps').update({ status: 'descartada' }).eq('id', id); if (error) throw new Error(error.message); return done('Descartada.'); }
@@ -2360,14 +2561,20 @@ async function escSaveSectorDraft(ym, sectorId, items, escalaId) {
     sch.status = 'draft';
   }
   const eid = escalaId || items.find(it => it.escala_id)?.escala_id || (S.esc && S.esc.sectorId === sectorId && S.esc.escalaId) || escEscalasOf(sectorId)[0]?.id || null;
+  const olds = d.shifts.filter(s => s.schedule_id === sch.id && !(eid && s.escala_id && s.escala_id !== eid));
   d.shifts = d.shifts.filter(s => s.schedule_id !== sch.id || (eid && s.escala_id && s.escala_id !== eid));
   items.filter(it => it.day && (it.doctorId || (it.raw && String(it.raw).trim()))).forEach(it => {
+    const prev = olds.find(s => s.starts_at === it.starts_at && s.ends_at === it.ends_at && (s.local || '') === (it.local || ''));
+    const original = prev ? (prev.original_doctor_id || prev.doctor_id) : (it.doctorId || null);
+    const mudou = prev && it.doctorId && prev.doctor_id !== it.doctorId;
+    const changedAt = mudou ? new Date().toISOString() : (prev && prev.changed_at) || null;
     const sh = {
-      id: rid('sh'), doctor_id: it.doctorId || null, original_doctor_id: it.doctorId || null, changed_at: null,
+      id: prev?.id || rid('sh'), doctor_id: it.doctorId || null, original_doctor_id: original, changed_at: changedAt,
       sector_id: sectorId, starts_at: it.starts_at, ends_at: it.ends_at, type: it.type || 'Plantão',
       local: it.local || '', page: null, status: 'active', schedule_id: sch.id, escala_id: eid || it.escala_id || it.escalaId || null,
       source_text: it.raw || '', match_conf: it.kind === 'exact' ? 'alta' : it.kind === 'similar' ? 'media' : (it.kind === 'fora' || !it.doctorId) ? 'fora_cadastro' : 'manual'
     };
+    if (mudou) d.history.push({ shift_id: sh.id, from: prev.doctor_id, to: it.doctorId, swap_id: null, motivo: 'edicao_master', changed_by_name: 'ADMINISTRATIVO', changed_at: changedAt });
     d.shifts.push(sh);
   });
   reindex();
@@ -2631,7 +2838,7 @@ function escGrid(ym, sectorId, escalaId) {
     const kind = (!s.doctor_id || s.match_conf === 'fora_cadastro') ? 'fora' : (s.match_conf === 'media' ? 'similar' : 'exact');
     const arr = (cells[key] = cells[key] || []);
     if (info.par && info.par.kind === 'segunda' && arr.some(a => a.doctorId === (s.doctor_id || null) || a.shiftId)) return;
-    arr.push({ doctorId: s.doctor_id || null, shiftId: s.id, raw: s.source_text || docName(s.doctor_id), kind, par: info.par && info.par.kind });
+    arr.push({ doctorId: s.doctor_id || null, originalDoctorId: s.original_doctor_id || null, shiftId: s.id, raw: s.source_text || docName(s.doctor_id), kind, par: info.par && info.par.kind });
   });
   return { turnos, cells, n: escDays(ym), empty: !list.length, sectorId, escalaId: eid };
 }
@@ -2933,13 +3140,15 @@ function escPageMap() {
     </div>`;
 }
 
-function escCellHtml(a, confMsg, ctrR, q) {
+function escCellHtml(a, confMsg, ctrR, q, ctx) {
   const rawName = a.doctorId ? (docName(a.doctorId) || a.raw || '—') : (a.raw || '—');
   const name = esc(rawName);
   const hit = q && escNameMatches(rawName, q);
+  const troca = trocaMarkHtml(escTrocaDaCelula(a));
+  const problema = problemaMarkHtml(escProblemaDaCelula(a, ctx && ctx.ym, ctx && ctx.sectorId, ctx && ctx.day, ctx && ctx.turno));
   const fora = a.doctorId || ctrR?.k === 'incorreta' ? '' : `<span class="fora-mark"${ctrR ? ` title="${esc(ctrR.detalhe)}"` : ''}>fora do cadastro</span>`;
   const ch = confMsg ? `<span class="choque-mark">${esc(confMsg)}</span>` : '';
-  return `<span class="nm${hit ? ' esc-hit' : ''}">${name}</span>${fora}${ch}${typeof ctrMarkHtml === 'function' ? ctrMarkHtml(ctrR) : ''}`;
+  return `<span class="nm${hit ? ' esc-hit' : ''}">${name}</span>${troca}${problema}${fora}${ch}${typeof ctrMarkHtml === 'function' ? ctrMarkHtml(ctrR) : ''}`;
 }
 function escCellConflictMap(ym, sectorId, day, t, arr) {
   const ef = typeof escTurnoEf === 'function' ? escTurnoEf(t, day, ym, sectorId, S.esc?.escalaId) : t;
@@ -2969,7 +3178,13 @@ function escPrintTable(ym, sectorId, g, escalaId) {
       const ef = typeof escTurnoEf === 'function' ? escTurnoEf(t, d, ym, sectorId, escalaId) : t;
       const hora = ef.dayOver ? `<div class="muted">${esc(ef.start)}–${esc(ef.end)}</div>` : '';
       if (!arr.length) return hora ? `<td>${hora}</td>` : '<td></td>';
-      const names = arr.map(a => a.doctorId ? docName(a.doctorId) : (a.raw || '')).filter(Boolean).join('<br>');
+      const names = arr.map(a => {
+        const nome = a.doctorId ? docName(a.doctorId) : (a.raw || '');
+        if (!nome) return '';
+        const info = escTrocaDaCelula(a);
+        const prob = escProblemaDaCelula(a, ym, sectorId, d, ef);
+        return esc(nome) + trocaMarkHtml(info) + problemaMarkHtml(prob);
+      }).filter(Boolean).join('<br>');
       return `<td>${names}${hora}</td>`;
     }).join('');
     return `<tr><th>${d}<span class="wd">${esc(wday(when))}</span></th>${cells}</tr>`;
@@ -2981,6 +3196,7 @@ function escPrintTable(ym, sectorId, g, escalaId) {
       <p>${esc(escPrintStatus(st))}</p>
     </div>
     <table class="esc-print"><thead>${head}</thead><tbody>${body}</tbody></table>
+    <p class="esc-print-legenda">troca = troca aplicada; P = troca com problema</p>
     ${escOfficialFooter(sectorId)}
   </div>`;
 }
@@ -3153,10 +3369,12 @@ function escPageGrid() {
       const crs = arr.map(a => (ctrHasData() ? ctrCheck(a.doctorId || null, a.raw || '', sid, dayIso) : null));
       const hasCtr = crs.some(r => r && r.k !== 'fora' && r.k !== 'incorreta' && r.k !== 'cedido');
       const hasErr = crs.some(r => r && r.k === 'incorreta');
-      const tip2 = [...new Set([tip, ...crs.filter(Boolean).map(r => r.motivo + ': ' + r.detalhe), ef.dayOver ? ('horário deste dia: ' + ef.start + '–' + ef.end) : ''].filter(Boolean))].join(' — ');
+      const trocasTip = arr.map(a => escTrocaDaCelula(a)?.title).filter(Boolean);
+      const problemaTip = arr.map(a => escProblemaDaCelula(a, ym, sid, d, ef)?.title).filter(Boolean);
+      const tip2 = [...new Set([tip, ...trocasTip, ...problemaTip, ...crs.filter(Boolean).map(r => r.motivo + ': ' + r.detalhe), ef.dayOver ? ('horário deste dia: ' + ef.start + '–' + ef.end) : ''].filter(Boolean))].join(' — ');
       const hits = q ? arr.filter(a => escNameMatches(escAssignName(a), q)).length : 0;
       const act = leitura ? '' : ` data-act="escEditCell" data-tk="${esc(t.key)}" data-day="${d}"`;
-      return `<td class="esc-cell ${escCellKind(arr)}${hasCh ? ' choque' : ''}${hasCtr ? ' sem-contrato' : ''}${hasErr ? ' info-incorreta' : ''}${hits ? ' esc-hit-cell' : ''}${ef.dayOver ? ' esc-hora-over' : ''}"${act} title="${esc(tip2)}">${arr.map((a, i) => escCellHtml(a, a.doctorId && cmap[a.doctorId] ? cmap[a.doctorId].short : '', crs[i], q)).join('')}${mark}${copy}</td>`;
+      return `<td class="esc-cell ${escCellKind(arr)}${hasCh ? ' choque' : ''}${hasCtr ? ' sem-contrato' : ''}${hasErr ? ' info-incorreta' : ''}${hits ? ' esc-hit-cell' : ''}${ef.dayOver ? ' esc-hora-over' : ''}"${act} title="${esc(tip2)}">${arr.map((a, i) => escCellHtml(a, a.doctorId && cmap[a.doctorId] ? cmap[a.doctorId].short : '', crs[i], q, { ym, sectorId: sid, day: d, turno: ef })).join('')}${mark}${copy}</td>`;
     }).join('');
     const dayHit = q && cells.includes('esc-hit');
     return `<tr class="${we ? 'we' : ''}${q && !dayHit ? ' esc-day-nomatch' : ''}${dayHit ? ' esc-hit-row' : ''}" data-day="${d}"><th class="esc-day">${d}<span class="wd">${esc(wday(when))}</span></th>${cells}</tr>`;
@@ -5667,7 +5885,7 @@ function aiClassify(q) {
   return topics;
 }
 
-const AI_WA_ST = { importada: 'pronta para aplicar', a_revisar: 'a revisar', aplicada: 'aplicada', descartada: 'descartada' };
+const AI_WA_ST = { importada: 'pronta para aplicar', a_revisar: 'a revisar', aplicada: 'aplicada', descartada: 'descartada', problema: 'problema' };
 const AI_SW_ST = { pending: 'aguarda o colega', needs_master: 'aguarda MASTER', completed: 'concluída', rejected: 'recusada', cancelled: 'cancelada', conflict: 'conflito' };
 
 // Mundo fictício coerente (setembro, outubro e novembro de 2026). Só usado no modo demonstração.
@@ -7113,7 +7331,7 @@ document.addEventListener('click', e => {
     setF: () => { S.f[el.dataset.k] = el.dataset.v; S.pg = {}; render(); },
     shift: () => shiftDetails(id), editShift: () => editShift(id), openSwap: () => run(() => openSwap(id)),
     respondSwap: () => run(() => A.respondSwap(id, el.dataset.ok === '1')), approveSwap: () => run(() => A.approveSwap(id, el.dataset.ok === '1')), cancelSwap: () => run(() => A.cancelSwap(id)),
-    waApply: () => run(() => A.waApply(id)), waFix: () => waFix(id), waDiscard: () => run(() => A.waDiscard(id)), evFix: () => evFix(id),
+    waApply: () => run(() => A.waApply(id)), waFix: () => waFix(id), waDiscard: () => run(() => A.waDiscard(id)), waRevisar: () => run(() => A.waRevisar(id)), waRevisarTodas: () => run(() => A.waRevisarTodas()), waProblema: () => run(() => A.waProblema(id)), evFix: () => evFix(id),
     approveReq: () => { const f = el.closest('form'), o = formObj(f); run(() => A.approveReq(id, o.doctor_id || null, o.sectors, o.note)); },
     rejectReq: () => { const f = el.closest('form'), o = formObj(f); if (!o.note) { toast('Escreva o motivo da recusa na observação.', true); f.note.focus(); return; } run(() => A.rejectReq(id, o.note)); },
     unbind: () => { const m = prompt(`Desfazer o vínculo da conta (e-mail e senha) de ${docName(id)}? Informe o motivo:`); if (m && m.trim()) run(() => A.unbind(id, m.trim())); },
@@ -7230,6 +7448,6 @@ window.addEventListener('hashchange', () => {
   S.gate = g;
   route();
 });
-window.EscalaMed = { S, A, version: '4.31', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.32', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
