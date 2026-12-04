@@ -5,6 +5,8 @@
  * 1. O recado de boas-vindas está em HERMES_AVISO_BOAS_VINDAS, no começo.
  *    Ele sempre aparece primeiro (enquanto não for marcado como Resolvido).
  *    Na área da Direção, o “Oi Bruna!” do começo é omitido (v4.25).
+ *    A saudação “Oi Bruna!” permanece na área administrativa (v4.31),
+ *    porque quem usa essa área é a Bruna.
  * 2. Recados manuais: edite o array HERMES_AVISOS_MANUAIS (ou o apelido
  *    window.HERMES_AVISOS). Campos:
  *      id          — identificador estável, obrigatório.
@@ -22,9 +24,9 @@
  *        desse mês na fila (recebido/organizando/rascunho_pronto).
  *      • contratos-vencendo-60d — há contratos com vigência acabando
  *        nos próximos 60 dias (campo fim, mesma regra do app).
- *        Só aparece na área da Direção (v4.25).
+ *        Só aparece na área administrativa (v4.31; na v4.25 ficou na Direção).
  *      • contratos-vencidos-sem-vigencia — há contratos já vencidos
- *        ou sem data de vigência (fim vazio). Só na Direção (v4.25).
+ *        ou sem data de vigência (fim vazio). Só na área administrativa (v4.31).
  *      • fila-pronta-YYYY-MM — a escala enviada pela fila de importação
  *        foi organizada pelo Hermes (status rascunho_pronto) e espera
  *        a Bruna conferir e salvar. Some sozinho quando ela salva.
@@ -134,6 +136,13 @@
     return !!(S && S.gate === 'direcao');
   }
 
+  function isStaffAdmin() {
+    if (inDirecao()) return false;
+    var S = root.EscalaMed && root.EscalaMed.S;
+    var k = S && S.me && S.me.kind;
+    return k === 'master' || k === 'escalista';
+  }
+
   function ymAgora(now) {
     try {
       var fmt = new Intl.DateTimeFormat('en-CA', {
@@ -226,8 +235,8 @@
         texto: 'Bruna, a escala de ' + nomeMes(ym) + ' que você enviou está na fila. O sistema vai organizar e publicar.'
       });
     });
-    /* Avisos de contratos só na área da Direção (v4.25). */
-    if (inDirecao()) {
+    /* Avisos de contratos na área administrativa (v4.31); não aparecem na Direção. */
+    if (isStaffAdmin()) {
       var ctr = contarContratos(data, now);
       if (ctr) {
         if (ctr.vencendo > 0) {

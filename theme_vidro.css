@@ -760,7 +760,7 @@ body.doctor-mode .doc-top{background:rgba(255,255,255,.92);-webkit-backdrop-filt
 body.bruna-sobe .fila-item{grid-template-columns:auto 1fr auto}
 .esc-edicao-aviso{margin:0 0 10px}
 
-/* ── v4.24 portal inicial (BRUNA / DIREÇÃO) ── */
+/* ── v4.24/v4.31 portal inicial (ADMINISTRATIVO / DIREÇÃO) ── */
 @media screen{
 body.portal-mode{
   min-height:100vh;margin:0;overflow:auto;
@@ -830,6 +830,7 @@ body.portal-mode::before{
 .portal-btn-bruna{
   background:linear-gradient(180deg,#3d6cb8,#284470);
   box-shadow:0 14px 28px -12px rgba(40,68,112,.85), inset 0 1px 0 rgba(255,255,255,.28);
+  font-size:20px;letter-spacing:.04em;padding:22px 12px;
 }
 .portal-btn-direcao{
   background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.05));
@@ -874,7 +875,8 @@ body.portal-mode::before{
   .portal-logo{font-size:28px}
   .portal-logo .logo-icon{width:42px;height:42px;border-radius:14px}
   .portal-btns{grid-template-columns:1fr;gap:14px}
-  .portal-btn{min-height:92px;font-size:24px;width:100%}
+  .portal-btn{min-height:92px;font-size:22px;letter-spacing:.04em;width:100%}
+  .portal-btn-bruna{font-size:18px}
   .portal-h{font-size:26px}
 }
 }
