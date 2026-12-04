@@ -103,6 +103,7 @@ const pubShift = s => (IDX.sched.get(s.schedule_id)?.status || 'published') === 
 const isMaster = () => S.me?.kind === 'master';
 const isEscalista = () => S.me?.kind === 'escalista' || S.me?.kind === 'master';
 // v4.28: na área da Bruna ela só sobe os arquivos e vê a escala; o sistema organiza, confere e publica.
+// v4.30: Trocas do WhatsApp — Salvar revisão confirma o que gravou; Aplicar explica o motivo quando não acha o plantão (não sobrescreve a observação da revisão).
 // v4.29: depois de publicada, ela pode editar no próprio Ver escala (Editar → Salvar alterações / Cancelar).
 // Produção: MASTER (e qualquer escalista) fora da Direção. Demonstração: login da Bruna (escalista). O MASTER da demo continua com a montagem manual.
 function brunaSobeEVe() { return !inDirecao() && isEscalista() && (REAL || S.me?.kind === 'escalista'); }
@@ -1541,15 +1542,81 @@ A.cancelSwap = async id => {
   const sw = IDX.swap.get(id); if (!sw || sw.requester_id !== S.me.doctor_id || !['pending', 'needs_master'].includes(sw.status)) throw new Error('Não é possível cancelar');
   sw.status = 'cancelled'; notifyDoctor(sw.target_id, 'Pedido de troca cancelado', `${docName(sw.requester_id)} cancelou o pedido.`); audit('SWAP_CANCELLED', 'Pedido cancelado pelo solicitante'); return done('Pedido cancelado.');
 };
+// v4.30: diagnóstico do “Aplicar”. Procura, na escala já carregada, o plantão do médico que sai (mesmo horário exato ou noturno dividido 19:00–23:59 + 00:00–07:00)
+// e, quando não acha, explica o motivo em vez de só avisar “não encontrado”.
+const WA_HM = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+const waHm = t => WA_HM.format(ms(t));
+const waFaixa = s => waHm(s.starts_at) + '–' + waHm(s.ends_at);
+const waShiftTxt = s => `${secName(s.sector_id)}${s.local ? ' · ' + s.local : ''}, ${fmtDs(s.starts_at)} ${waFaixa(s)}`;
+function waFindShift(w) {
+  const a = ms(w.starts_at), b = ms(w.ends_at);
+  const mine = (S.data.shifts || []).filter(x => x.doctor_id === w.sai_doctor_id && x.status === 'active');
+  let sh = mine.find(x => ms(x.starts_at) === a && ms(x.ends_at) === b);
+  if (!sh && b - a === 12 * 36e5 && waHm(a) === '19:00' && waHm(b) === '07:00') sh = mine.find(x => ms(x.starts_at) === a && ms(x.ends_at) === a + (5 * 60 - 1) * 6e4); // noite dividida
+  return sh || null;
+}
+async function waDiagnose(w) {
+  const out = { ok: false, motivo: '', linhas: [], resumo: '' };
+  const a = validMs(w.starts_at), b = validMs(w.ends_at);
+  if (a == null || b == null) { out.motivo = 'A troca está sem data ou sem horário completo.'; out.resumo = 'troca sem data/horário completo: use Editar e preencha data, início e fim'; return out; }
+  const ym = monthOf(a), mes = fmtMonth(ym);
+  await ensureMonth(ym);
+  const scheds = (S.data.schedules || []).filter(x => x.month_ref === ym);
+  if (!scheds.length && REAL) { out.motivo = `A escala de ${mes} ainda não está no sistema. Suba o arquivo do mês e aplique de novo.`; out.resumo = `escala de ${mes} ainda não importada`; return out; }
+  const sai = docName(w.sai_doctor_id), entra = docName(w.entra_doctor_id), dia = fmtD(a), faixa = waHm(a) + '–' + waHm(b);
+  const all = (S.data.shifts || []).filter(x => x.status === 'active' && (monthOf(x.starts_at) === ym || monthOf(x.ends_at) === ym));
+  const sobrepoe = x => ms(x.starts_at) < b && ms(x.ends_at) > a;
+  const janela = x => ms(x.starts_at) < b + 12 * 36e5 && ms(x.ends_at) > a - 12 * 36e5;
+  const mineDay = all.filter(x => x.doctor_id === w.sai_doctor_id && janela(x)).sort((x, y) => ms(x.starts_at) - ms(y.starts_at));
+  const entraJa = all.filter(x => x.doctor_id === w.entra_doctor_id && sobrepoe(x));
+  const setN = normTxt(w.setor_texto);
+  const quem = all.filter(x => sobrepoe(x) && x.doctor_id !== w.sai_doctor_id && setN && normTxt(secName(x.sector_id)).split(/[^a-z0-9]+/).some(t => t.length > 3 && setN.includes(t))).sort((x, y) => ms(x.starts_at) - ms(y.starts_at));
+  const fmtL = x => `${docName(x.doctor_id)} — ${waShiftTxt(x)}`;
+  if (entraJa.length) {
+    out.motivo = `${entra} já está na escala nesse horário. Provavelmente esta troca já foi feita na própria escala de ${mes}.`;
+    out.linhas.push({ t: `${entra} já tem:`, itens: entraJa.slice(0, 4).map(waShiftTxt) });
+    out.resumo = `${entra} já consta na escala em ${dia} ${faixa} (troca provavelmente já refletida)`;
+  } else if (!mineDay.length) {
+    out.motivo = `${sai} não tem nenhum plantão em ${dia} (nem no dia anterior ou seguinte) na escala de ${mes}. Confira se a data ou o médico que sai estão certos.`;
+    out.resumo = `${sai} não tem plantão em ${dia} na escala de ${mes}`;
+  } else {
+    out.motivo = `${sai} tem plantão perto de ${dia}, mas nenhum começa e termina em ${faixa}. Ajuste o horário (ou a data) da troca em Editar, ou confirme com quem pediu a troca.`;
+    out.linhas.push({ t: `${sai} na escala de ${mes}, nessa janela:`, itens: mineDay.slice(0, 6).map(waShiftTxt) });
+    out.resumo = `${sai} não tem plantão ${faixa} em ${dia}; tem: ${mineDay.slice(0, 3).map(x => fmtDs(x.starts_at) + ' ' + waFaixa(x)).join(', ')}`;
+  }
+  if (quem.length && !entraJa.length) out.linhas.push({ t: `Quem está nesse horário em ${w.setor_texto || 'setor da mensagem'}:`, itens: quem.slice(0, 6).map(fmtL) });
+  return out;
+}
+function waShowDiag(w, d) {
+  modal('Não deu para aplicar esta troca', `<p class="hint"><b>${esc(waPerson(w, 'sai'))} → ${esc(waPerson(w, 'entra'))}</b> · ${esc(waPlantaoData(w))} ${esc(w.horario || '')} · ${esc(w.setor_texto || '')}</p>
+    <div class="wa-aviso"><b>Motivo:</b> ${esc(d.motivo)}</div>
+    ${d.linhas.map(l => `<p class="desc"><b>${esc(l.t)}</b></p><ul>${l.itens.map(i => `<li>${esc(i)}</li>`).join('')}</ul>`).join('')}
+    <p class="hint">Nada foi alterado na escala. A troca continua na lista para você corrigir e aplicar de novo.</p>
+    <div class="form-actions"><button type="button" class="btn" data-act="closeModal">Fechar</button><button type="button" class="btn primary" data-act="waFix" data-id="${w.id}">Editar esta troca</button></div>`, { wide: true });
+}
 A.waApply = async id => {
-  if (REAL) { const r = await rpc('apply_whatsapp_swap', { p_id: id }); return done(r === 'aplicada' ? 'Troca aplicada à escala vigente.' : 'Plantão correspondente não está na escala carregada (veja a observação).'); }
-  const w = S.data.whatsapp.find(x => String(x.id) === String(id));
-  const s = S.data.shifts.find(x => x.doctor_id === w.sai_doctor_id && x.status === 'active' && ms(x.starts_at) === ms(w.starts_at) && ms(x.ends_at) === ms(w.ends_at));
-  if (!s) { w.observacao = `Plantão correspondente não encontrado na escala carregada (${fmtMonth(monthOf(w.starts_at || w.data_plantao)) || 'mês'} ainda não foi importado).`; await done(); return toast('A escala deste mês ainda não está carregada; a mensagem fica pronta para aplicar depois.', true); }
+  const w = S.data.whatsapp.find(x => String(x.id) === String(id)); if (!w) throw new Error('Troca não encontrada.');
+  if (!w.sai_doctor_id || !w.entra_doctor_id) throw new Error('Identifique os dois médicos antes de aplicar (botão Editar).');
+  await ensureMonth(monthOf(w.starts_at || w.data_plantao));
+  const s = validMs(w.starts_at) != null && validMs(w.ends_at) != null ? waFindShift(w) : null;
+  if (!s) { // não chama o banco: o banco só anotaria “não encontrado” por cima da observação da revisão
+    const d = await waDiagnose(w);
+    const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+    const velha = String(w.observacao || '').split(' · ').filter(x => !/^Não aplicada em|^Plantão correspondente não encontrado/i.test(x.trim())).join(' · ');
+    const nota = [velha, `Não aplicada em ${quando}: ${d.resumo}`].filter(Boolean).join(' · ');
+    if (REAL) { const { error } = await S.sb.from('whatsapp_swaps').update({ observacao: nota.slice(-500) }).eq('id', id); if (error) console.warn('observação não gravada:', error.message); }
+    else w.observacao = nota.slice(-500);
+    await done();
+    waShowDiag(w, d);
+    return;
+  }
+  if (REAL) { const r = await rpc('apply_whatsapp_swap', { p_id: id }); if (r !== 'aplicada') { const d = await waDiagnose(w); await done(); waShowDiag(w, d); return; } return done('Troca aplicada à escala vigente.'); }
+  const par = (S.data.shifts || []).find(x => x.id !== s.id && x.doctor_id === s.doctor_id && x.status === 'active' && x.sector_id === s.sector_id && ((ms(x.starts_at) === ms(s.starts_at) + 5 * 36e5 && ms(x.ends_at) === ms(s.starts_at) + 12 * 36e5) || (ms(x.ends_at) === ms(s.starts_at) - 6e4 && ms(x.starts_at) === ms(s.starts_at) - 5 * 36e5)));
   if (!inSector(w.entra_doctor_id, s.sector_id)) doc(w.entra_doctor_id).sector_ids.push(s.sector_id);
   const t = new Date().toISOString(), sw = { id: rid('troca'), requester_id: w.sai_doctor_id, target_id: w.entra_doctor_id, shift_from_id: s.id, shift_to_id: null, kind: 'substitution', status: 'completed', origin: 'whatsapp', note: 'Importada do WhatsApp: ' + (w.texto_original || '').slice(0, 300), created_at: t, completed_at: t, approved_by: 'Importada do WhatsApp (MASTER)' };
-  S.data.swaps.unshift(sw); S.data.history.push({ shift_id: s.id, from: s.doctor_id, to: w.entra_doctor_id, swap_id: sw.id, motivo: 'whatsapp', changed_by_name: 'MASTER', changed_at: t });
-  s.doctor_id = w.entra_doctor_id; s.changed_at = t; Object.assign(w, { status: 'aplicada', shift_id: s.id, swap_id: sw.id });
+  S.data.swaps.unshift(sw);
+  [s, par].filter(Boolean).forEach(x => { S.data.history.push({ shift_id: x.id, from: x.doctor_id, to: w.entra_doctor_id, swap_id: sw.id, motivo: 'whatsapp', changed_by_name: 'MASTER', changed_at: t }); x.doctor_id = w.entra_doctor_id; x.changed_at = t; });
+  Object.assign(w, { status: 'aplicada', shift_id: s.id, swap_id: sw.id });
   audit('WHATSAPP_APPLIED', `${docName(sw.requester_id)} → ${docName(sw.target_id)} em ${fmtD(s.starts_at)}`); return done('Troca do WhatsApp aplicada à escala vigente.');
 };
 const WA_HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -1590,19 +1657,31 @@ function waObsAudit(w, c) {
 A.waSave = async (id, sai, entra, o = {}) => {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id)); if (!w) throw new Error('Troca não encontrada.');
   const c = waCalcHorario(w, o);
+  const mudouMed = (sai || null) !== (w.sai_doctor_id || null) || (entra || null) !== (w.entra_doctor_id || null);
   const patch = { sai_doctor_id: sai || null, entra_doctor_id: entra || null, status: w.status === 'aplicada' ? 'aplicada' : (sai && entra ? 'importada' : 'a_revisar') }; // aplicada continua aplicada (só corrige o registro); descartada reabre
   if (c.mudouHor || c.mudouData) {
-    Object.assign(patch, { horario: c.horNew, data_plantao: c.dataNew, observacao: waObsAudit(w, c) });
+    Object.assign(patch, { horario: c.horNew, data_plantao: c.dataNew });
     if (c.starts_at) Object.assign(patch, { starts_at: c.starts_at, ends_at: c.ends_at }); // o “Aplicar” procura o plantão por starts_at/ends_at
   }
+  // v4.30: a observação antiga (“não encontrado…”, “Não aplicada em…”) deixa de valer depois de uma revisão; fica o registro do que mudou
+  if (c.mudouHor || c.mudouData || mudouMed) {
+    const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date());
+    const velha = String(w.observacao || '').split(' · ').filter(x => !/^Não aplicada em|^Plantão correspondente não encontrado|^tentativa anterior de aplicar|^revisada em /i.test(x.trim())).join(' · ');
+    const w2 = { ...w, observacao: velha };
+    const partes = [waObsAudit(w2, c), `revisada em ${quando}${mudouMed ? ' (médicos conferidos)' : ''}`].filter(Boolean);
+    patch.observacao = partes.join(' · ').slice(0, 500);
+  }
+  const resumo = `${fmtD(c.starts_at || w.starts_at)} ${c.horNew || w.horario || ''} · ${sai ? docName(sai) : 'não identificado'} → ${entra ? docName(entra) : 'não identificado'}`;
+  const msgOk = (patch.status === 'importada' ? 'Revisão salva e gravada: ' + resumo + '. Pode clicar em Aplicar.' : 'Revisão salva: ' + resumo + '. Ainda falta identificar os dois médicos.');
   if (REAL) {
-    const { error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id);
+    const { data, error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id).select('id, data_plantao, horario, sai_doctor_id, entra_doctor_id');
     if (error) throw new Error(error.code === '23505' ? 'Já existe uma troca igual (mesma data, horário, quem sai e quem entra). Descarte uma das duas ou ajuste o horário.' : error.message);
-    return done(c.mudouHor || c.mudouData ? 'Revisão salva (horário/data atualizados).' : 'Revisão salva.');
+    if (!data || !data.length) throw new Error('Não consegui gravar: o banco não alterou nenhuma linha (sessão vencida ou sem permissão). Entre de novo e tente outra vez.');
+    return done(msgOk);
   }
   Object.assign(w, patch, { match_sai: sai ? 'manual' : null, match_entra: entra ? 'manual' : null });
   audit('WHATSAPP_REVIEWED', `Mensagem revisada: ${w.sai_texto} → ${w.entra_texto}${c.mudouHor ? ' · horário ' + c.horOld + ' → ' + c.horNew : ''}${c.mudouData ? ' · data ' + c.dataOld + ' → ' + c.dataNew : ''}`);
-  return done(c.mudouHor || c.mudouData ? 'Revisão salva (horário/data atualizados).' : 'Revisão salva.');
+  return done(msgOk);
 };
 A.waDiscard = async id => {
   if (REAL) { const { error } = await S.sb.from('whatsapp_swaps').update({ status: 'descartada' }).eq('id', id); if (error) throw new Error(error.message); return done('Descartada.'); }
@@ -7169,6 +7248,6 @@ window.addEventListener('hashchange', () => {
   S.gate = g;
   route();
 });
-window.EscalaMed = { S, A, version: '4.25', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.30', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
