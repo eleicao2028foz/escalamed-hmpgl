@@ -102,6 +102,10 @@ const hasAccount = id => IDX.account.has(id);
 const pubShift = s => (IDX.sched.get(s.schedule_id)?.status || 'published') === 'published';
 const isMaster = () => S.me?.kind === 'master';
 const isEscalista = () => S.me?.kind === 'escalista' || S.me?.kind === 'master';
+// v4.28: na área da Bruna ela só sobe os arquivos e vê a escala; o sistema organiza, confere e publica.
+// Produção: MASTER (e qualquer escalista) fora da Direção. Demonstração: login da Bruna (escalista). O MASTER da demo continua com a montagem manual.
+function brunaSobeEVe() { return !inDirecao() && isEscalista() && (REAL || S.me?.kind === 'escalista'); }
+function escSomenteLeitura() { return brunaSobeEVe() && S.page === 'verescala'; }
 const myDoc = () => S.me?.doctor_id ? doc(S.me.doctor_id) : null;
 const inSector = (docId, secId) => !!doc(docId)?.sector_ids?.includes(secId);
 const months = () => {
@@ -226,7 +230,7 @@ function pager(key, total, size = 50) {
   return { from: (p - 1) * size, to: p * size, html: total > size ? `<div class="pager"><button class="btn small" data-act="page" data-key="${key}" data-p="${p - 1}" ${p <= 1 ? 'disabled' : ''}>‹ Anterior</button><span>Página ${p} de ${pages} · ${total.toLocaleString('pt-BR')} linhas</span><button class="btn small" data-act="page" data-key="${key}" data-p="${p + 1}" ${p >= pages ? 'disabled' : ''}>Próxima ›</button></div>` : `<div class="pager"><span>${total.toLocaleString('pt-BR')} linha(s)</span></div>` };
 }
 function header(title, desc, actions = '') {
-  const eye = inDirecao() ? 'DIREÇÃO' : isMaster() && !REAL ? 'PAINEL MASTER' : isEscalista() ? 'QUEM MONTA A ESCALA' : 'ÁREA DO MÉDICO';
+  const eye = inDirecao() ? 'DIREÇÃO' : isMaster() && !REAL ? 'PAINEL MASTER' : brunaSobeEVe() ? 'ÁREA DA BRUNA' : isEscalista() ? 'QUEM MONTA A ESCALA' : 'ÁREA DO MÉDICO';
   return `<div class="page-head"><div><div class="eyebrow">${eye}</div><h1>${esc(title)}</h1>${desc ? `<p class="desc">${desc}</p>` : ''}</div>${actions ? `<div class="head-actions">${actions}</div>` : ''}</div>`;
 }
 const opt = (v, label, sel) => `<option value="${esc(v)}" ${String(sel) === String(v) ? 'selected' : ''}>${esc(label)}</option>`;
@@ -704,6 +708,7 @@ async function masterForgot(o) {
 const NAV_SVG = {
   painel: '<rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/>',
   montar: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M12 14v4M10 16h4"/>',
+  verescala: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
   habilitacoes: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/>',
   escala: '<path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18M8 14h.01M12 14h.01M16 14h.01M8 18h.01M12 18h.01M16 18h.01"/>',
   versoes: '<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7M11 18H8a2 2 0 0 1-2-2V9"/>',
@@ -727,8 +732,8 @@ function navItems() {
   if (inDirecao() && staffKind()) { // DIREÇÃO: Contratos e Relatório do mês (saíram da área da Bruna na v4.25)
     return [['contratos', '▤', 'Contratos', ctrNavCount()], ['relatorio', '▤', 'Relatório do mês']];
   }
-  if (isMaster() && REAL) { // BRUNA: vista enxuta, sem Contratos nem Relatório do mês
-    return [['montar', '✎', 'Escala do mês'], ['whatsapp', '⇄', 'Trocas'], ['ponto', '⏱', 'Cartão ponto'], ['habilitacoes', '♟', 'Habilitações']];
+  if (isMaster() && REAL) { // BRUNA: sobe arquivos e vê a escala (v4.28); sem Contratos nem Relatório do mês
+    return [['montar', '↑', 'Subir arquivos'], ['verescala', '▦', 'Ver escala'], ['whatsapp', '⇄', 'Trocas'], ['ponto', '⏱', 'Cartão ponto'], ['habilitacoes', '♟', 'Habilitações']];
   }
   if (isMaster()) {
     const pend = d.requests.filter(r => r.status === 'pending').length, swp = d.swaps.filter(s => s.status === 'needs_master').length, wa = d.whatsapp.filter(w => w.status === 'a_revisar').length;
@@ -736,7 +741,9 @@ function navItems() {
       ['cadastros', '✚', 'Cadastros pendentes', pend], ['medicos', '♙', 'Médicos'], ['assistente', '✦', 'Assistente'], ['auditoria', '◷', 'Auditoria'], ['config', '⚙', 'Configurações']];
   }
   if (S.me?.kind === 'escalista') {
-    const escNav = [['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['troca', '⇄', 'Troca de plantão']];
+    const escNav = brunaSobeEVe()
+      ? [['montar', '↑', 'Subir arquivos'], ['verescala', '▦', 'Ver escala'], ['habilitacoes', '♟', 'Habilitações'], ['troca', '⇄', 'Troca de plantão']]
+      : [['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['troca', '⇄', 'Troca de plantão']];
     if (typeof aiAllowed === 'function' && aiAllowed()) escNav.push(['assistente', '✦', 'Assistente']);
     return escNav;
   }
@@ -889,6 +896,7 @@ function showShell() {
   $('#shell').classList.remove('hidden');
   document.body.classList.toggle('doctor-mode', S.me?.kind === 'doctor');
   document.body.classList.toggle('direcao-mode', inDirecao());
+  document.body.classList.toggle('bruna-sobe', brunaSobeEVe());
   render();
 }
 function render() {
@@ -906,12 +914,13 @@ function render() {
   $('#bottomNav').innerHTML = isMaster() ? '' : items.map(([k, ic, label, n]) => `<button class="${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span>${navIco(k, ic)}</span>${esc(label.replace('Escala do setor', 'Setor').replace('Meus plantões', 'Plantões'))}${n ? `<b>${n}</b>` : ''}</button>`).join('');
   const name = isMaster() ? (REAL ? (S.me.display_name || 'BRUNA') : 'Coordenação (MASTER)') : (myDoc()?.name || (S.me.kind === 'escalista' ? 'Escalista' : ''));
   const av = isMaster() ? (REAL ? (name.trim().charAt(0) || 'B') : 'M') : initials(name);
-  const sub = inDirecao() ? 'Direção' : (isMaster() ? (REAL ? 'MASTER' : '') : (S.me.kind === 'escalista' ? 'Monta a escala' : ''));
+  const sub = inDirecao() ? 'Direção' : (isMaster() ? (REAL ? 'MASTER' : '') : (S.me.kind === 'escalista' ? (brunaSobeEVe() ? 'Sobe os arquivos' : 'Monta a escala') : ''));
   const backWho = inDirecao() ? `<button class="btn small" data-act="backPortal">Voltar</button>` : '';
   $('#who').innerHTML = `<div class="avatar">${esc(av)}</div><div class="who-txt"><b>${esc(name)}</b><small>${esc(sub)}</small></div>${backWho}<button class="btn small" data-act="logout">Sair</button>`;
   const sideSub = document.querySelector('.side-sub');
   if (sideSub) sideSub.textContent = inDirecao() ? 'HMPGL · Direção' : 'HMPGL · Foz do Iguaçu';
   const bar = $('#envPill') && $('#envPill').closest('.topbar');
+  document.body.classList.toggle('bruna-sobe', brunaSobeEVe());
   if (REAL) { $('#envPill').textContent = ''; $('#envPill').hidden = true; if (bar) bar.classList.add('no-pill'); }
   else { $('#envPill').hidden = false; $('#envPill').textContent = 'Demonstração'; $('#envPill').className = 'env-pill'; if (bar) bar.classList.remove('no-pill'); }
   $('#crumb').textContent = items.find(i => i[0] === S.page)?.[2] || '';
@@ -1794,9 +1803,9 @@ function escShiftsOf(ym, sectorId, escalaId) {
 function escMonthStatus(ym) {
   const sch = escSchedules(ym);
   if (!sch.length) return { k: 'empty', label: 'Ainda não há escala neste mês' };
-  if (sch.every(s => s.status === 'published')) return { k: 'published', label: 'Salva — os médicos já vêem esta escala' };
-  if (sch.some(s => s.status === 'published') && sch.some(s => s.status === 'draft')) return { k: 'mixed', label: 'Parte salva, parte com alterações não salvas' };
-  return { k: 'draft', label: 'Alterações não salvas — toque em Salvar' };
+  if (sch.every(s => s.status === 'published')) return { k: 'published', label: brunaSobeEVe() ? 'Publicada — os médicos já vêem esta escala' : 'Salva — os médicos já vêem esta escala' };
+  if (sch.some(s => s.status === 'published') && sch.some(s => s.status === 'draft')) return { k: 'mixed', label: brunaSobeEVe() ? 'Parte publicada, parte ainda sendo organizada' : 'Parte salva, parte com alterações não salvas' };
+  return { k: 'draft', label: brunaSobeEVe() ? 'A escala deste mês ainda está sendo publicada' : 'Alterações não salvas — toque em Salvar' };
 }
 function escPrevYm(ym) {
   const [y, m] = ym.split('-').map(Number);
@@ -2600,6 +2609,7 @@ function escMonthSelect() {
 }
 
 PAGES.montar = () => {
+  if (brunaSobeEVe()) return escPageBrunaUpload();
   const v = S.esc.view || 'home';
   if (v === 'import') return escPageImport();
   if (v === 'map') return escPageMap();
@@ -2607,6 +2617,48 @@ PAGES.montar = () => {
   if (v === 'conf') return escPageConf();
   return escPageHome();
 };
+PAGES.verescala = () => escPageBrunaVer();
+
+function escPageBrunaUpload() {
+  const ym = escYm(), st = escMonthStatus(ym);
+  const nSet = new Set(escSchedules(ym).map(s => s.sector_id)).size;
+  const nSh = escShiftsOf(ym).length;
+  const warns = nSh ? escWarnings(ym) : [];
+  return header('Subir arquivos', `Escolha o mês e envie os arquivos da escala. O sistema organiza, confere e publica. Depois é só ver a escala.`, escMonthSelect()) + `
+    <div class="esc-home esc-bruna-home">
+      <div class="esc-status"><span class="esc-badge ${st.k}">${esc(st.label)}</span>
+        ${nSh ? `<span class="muted">${nSet} setor(es) · ${nSh.toLocaleString('pt-BR')} plantões</span>` : ''}
+        ${(() => { const r = escPendenciasResumo(ym); const bits = []; if (r.destaques.length) bits.push(`<span class="tag orange">${plural(r.destaques.length, 'pendência marcada', 'pendências marcadas')}</span>`); if (r.vazios) bits.push(`<span class="muted">${plural(r.vazios, 'horário sem médico', 'horários sem médico')}</span>`); return bits.join(' '); })()}
+        ${nSh ? `<button class="btn primary" data-act="escGoVerEscala">Ver escala de ${esc(escMonthShort(ym))}</button>` : ''}
+      </div>
+      <div class="esc-bar">
+        <label class="btn primary${S.esc.filaEnviando ? ' disabled' : ''}">Enviar arquivo<input type="file" accept=".xlsx,.xls,.csv,.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/csv" data-act="escFilaFile" hidden ${S.esc.filaEnviando ? 'disabled' : ''}></label>
+        <button class="btn" data-act="escBaixarModeloPadrao">Baixar modelo padrão</button>
+        <button class="btn" data-act="escBaixarModelo">Modelo por setor</button>
+        ${typeof escFileTypeIcons === 'function' ? escFileTypeIcons() : ''}
+      </div>
+      ${filaEnvioHtml()}
+    </div>`;
+}
+function escPageBrunaVer() {
+  S.esc.view = 'grid';
+  if (!S.esc.sectorId) S.esc.sectorId = escSetores().find(s => s.name === 'PEDIATRIA')?.id || escSetores()[0]?.id;
+  return escPageGrid();
+}
+function escPendenciasResumo(ym) {
+  const warns = escSchedules(ym).length ? escWarnings(ym) : [];
+  const destaques = warns.filter(w => w.k !== 'vazio');
+  return { warns, destaques, vazios: warns.length - destaques.length };
+}
+function escPendenciasLeituraHtml(ym) {
+  const { destaques, vazios } = escPendenciasResumo(ym);
+  if (!destaques.length && !vazios) return `<div class="callout info">Nenhuma pendência marcada neste mês.</div>`;
+  const parts = [];
+  if (destaques.length) parts.push(plural(destaques.length, 'pendência marcada', 'pendências marcadas'));
+  if (vazios) parts.push(plural(vazios, 'horário sem médico', 'horários sem médico'));
+  return `<div class="callout warn">Há ${parts.join(' e ')} nesta escala. Os nomes em amarelo ou vermelho ficam destacados na grade.</div>
+    ${destaques.length ? `<div class="esc-warns esc-warns-leitura">${destaques.slice(0, 20).map(w => `<div class="esc-warn ${w.k === 'choque' || w.k === 'nome' || w.k === 'incorreta' ? 'red' : ''}"><div><b>${esc(w.txt)}</b></div></div>`).join('')}${destaques.length > 20 ? `<p class="muted">… e mais ${destaques.length - 20}</p>` : ''}</div>` : ''}`;
+}
 
 function escPageHome() {
   const ym = escYm(), st = escMonthStatus(ym), warns = escSchedules(ym).length ? escWarnings(ym) : [];
@@ -2853,17 +2905,23 @@ function escPageTodas() {
   } else {
     body = `<table class="esc-busca-todas" id="escBuscaTodas"><thead><tr><th>Dia</th><th>Semana</th><th>Horário</th><th>Setor</th><th>Tipo</th></tr></thead><tbody>${rows.map(r => `<tr data-act="escOpenBuscaRow" data-setor="${esc(r.setorId)}" data-escala="${esc(r.escalaId || '')}" data-day="${r.day}" title="Abrir a escala deste setor"><td>${r.day}</td><td>${esc(r.weekday)}</td><td>${esc(r.start)}–${esc(r.end)}${r.local ? ' · ' + esc(r.local) : ''}</td><td>${esc(r.setorLabel)}</td><td>${esc(r.tipo)}</td></tr>`).join('')}</tbody></table>`;
   }
-  return header('Mostrar escalas', `${esc(fmtMonth(ym))} · todas as escalas${q ? ' · ' + esc(escBuscaCountLabel(rows.length)) : ''}.`, `<button class="btn" data-act="escHome">‹ Voltar</button> ${escMonthSelect()}`) + `
+  const leitura = escSomenteLeitura();
+  const voltar = leitura
+    ? `<button class="btn" data-act="escGoUpload">‹ Subir arquivos</button>`
+    : `<button class="btn" data-act="escHome">‹ Voltar</button>`;
+  return header(leitura ? 'Ver escala' : 'Mostrar escalas', `${esc(fmtMonth(ym))} · todas as escalas${q ? ' · ' + esc(escBuscaCountLabel(rows.length)) : ''}${leitura ? ' · só visualização' : ''}.`, `${voltar} ${escMonthSelect()}`) + `
     <div class="esc-bar">
       ${setorSel}
       ${escSearchBarHtml(q ? rows.length : null)}
-      <button class="btn" data-act="escGoConf">Conferir avisos</button>
+      ${leitura ? '' : '<button class="btn" data-act="escGoConf">Conferir avisos</button>'}
     </div>
+    ${leitura ? escPendenciasLeituraHtml(ym) : ''}
     ${body}`;
 }
 
 function escPageGrid() {
   if (S.esc && S.esc.todas) return escPageTodas();
+  const leitura = escSomenteLeitura();
   const ym = escYm();
   const setores = escSetores().filter(s => s.name !== 'TESTE');
   const sid = S.esc.sectorId || setores[0]?.id;
@@ -2874,17 +2932,21 @@ function escPageGrid() {
   const prev = escPrevYm(ym);
   const hasPrev = escShiftsOf(prev, sid, eid).length > 0;
   const escNome = escEscalaName(eid);
-  const emptyState = g.empty ? `<div class="callout info" id="escEmptyState">Ainda não há escala de ${esc(escMonthShort(ym))} para este setor${escNome ? ' · ' + esc(escNome) : ''}.${hasPrev ? ' Você pode copiar a de ' + esc(escMonthShort(prev)) + ' (mesmo dia da semana) ou começar uma grade vazia.' : ''}</div>` : '';
-  const copyBtn = hasPrev
+  const emptyState = g.empty ? (leitura
+    ? `<div class="callout info" id="escEmptyState">Ainda não há escala publicada de ${esc(escMonthShort(ym))} para este setor${escNome ? ' · ' + esc(escNome) : ''}.</div>`
+    : `<div class="callout info" id="escEmptyState">Ainda não há escala de ${esc(escMonthShort(ym))} para este setor${escNome ? ' · ' + esc(escNome) : ''}.${hasPrev ? ' Você pode copiar a de ' + esc(escMonthShort(prev)) + ' (mesmo dia da semana) ou começar uma grade vazia.' : ''}</div>`) : '';
+  const copyBtn = leitura ? '' : (hasPrev
     ? `<button class="btn" data-act="escCopyPrevOne" title="${esc(ESC_COPY_HINT)}">Copiar esta escala do mês passado</button>`
-    : `<button class="btn" data-act="escCopyPrevOne" disabled title="Ainda não há esta escala em ${esc(escMonthShort(prev))}">Copiar esta escala do mês passado</button><span class="muted small">Ainda não há esta escala em ${esc(escMonthShort(prev))}</span>`;
+    : `<button class="btn" data-act="escCopyPrevOne" disabled title="Ainda não há esta escala em ${esc(escMonthShort(prev))}">Copiar esta escala do mês passado</button><span class="muted small">Ainda não há esta escala em ${esc(escMonthShort(prev))}</span>`);
   const q = escSearchQ();
   const buscaN = escGridBuscaCount(g, q);
   const hasDocs = typeof escTemMedicos === 'function' ? escTemMedicos(ym, sid, eid) : escShiftsOf(ym, sid, eid).some(s => s.doctor_id || (s.source_text && String(s.source_text).trim()));
-  const clearBtn = hasDocs
+  const clearBtn = leitura ? '' : (hasDocs
     ? `<button class="btn danger" data-act="escLimpar" title="Retira todos os médicos desta escala, neste mês e setor. Os horários ficam.">Limpar escala</button>`
-    : `<button class="btn danger" data-act="escLimpar" disabled title="A escala já está vazia">Limpar escala</button>`;
-  const head = `<tr><th class="esc-corner esc-daycol">Dia <button class="btn small" data-act="escAddTurno" title="Acrescentar horário">+</button></th>${g.turnos.map(t => `<th class="esc-hcol" data-tk="${esc(t.key)}"><div class="esc-hlab">${esc(t.local || t.label)}</div><button type="button" class="esc-hora-btn" data-act="escEditHorario" data-tk="${esc(t.key)}" title="Editar horário deste turno">${esc(t.start)}–${esc(t.end)}</button><select class="esc-tipo ${escTipoOf(t.type) === 'Sobreaviso' ? 'sob' : 'pla'}" data-act="escTurnoTipo" data-tk="${esc(t.key)}" aria-label="Tipo do horário">${['Plantão', 'Sobreaviso'].map(x => opt(x, x, escTipoOf(t.type))).join('')}</select><button class="btn link small" data-act="escDelTurno" data-tk="${esc(t.key)}">Tirar este horário</button></th>`).join('')}</tr>`;
+    : `<button class="btn danger" data-act="escLimpar" disabled title="A escala já está vazia">Limpar escala</button>`);
+  const head = leitura
+    ? `<tr><th class="esc-corner esc-daycol">Dia</th>${g.turnos.map(t => `<th class="esc-hcol" data-tk="${esc(t.key)}"><div class="esc-hlab">${esc(t.local || t.label)}</div><div class="muted small">${esc(t.start)}–${esc(t.end)}${escTipoOf(t.type) === 'Sobreaviso' ? ' · Sobreaviso' : ''}</div></th>`).join('')}</tr>`
+    : `<tr><th class="esc-corner esc-daycol">Dia <button class="btn small" data-act="escAddTurno" title="Acrescentar horário">+</button></th>${g.turnos.map(t => `<th class="esc-hcol" data-tk="${esc(t.key)}"><div class="esc-hlab">${esc(t.local || t.label)}</div><button type="button" class="esc-hora-btn" data-act="escEditHorario" data-tk="${esc(t.key)}" title="Editar horário deste turno">${esc(t.start)}–${esc(t.end)}</button><select class="esc-tipo ${escTipoOf(t.type) === 'Sobreaviso' ? 'sob' : 'pla'}" data-act="escTurnoTipo" data-tk="${esc(t.key)}" aria-label="Tipo do horário">${['Plantão', 'Sobreaviso'].map(x => opt(x, x, escTipoOf(t.type))).join('')}</select><button class="btn link small" data-act="escDelTurno" data-tk="${esc(t.key)}">Tirar este horário</button></th>`).join('')}</tr>`;
   const body = Array.from({ length: g.n }, (_, i) => {
     const d = i + 1;
     const when = ym + '-' + String(d).padStart(2, '0') + 'T12:00:00-03:00';
@@ -2894,40 +2956,55 @@ function escPageGrid() {
       const arr = g.cells[t.key + '|' + d] || [];
       const ef = typeof escTurnoEf === 'function' ? escTurnoEf(t, d, ym, sid, eid) : t;
       const mark = ef.dayOver ? `<span class="esc-hora-mark" title="Horário deste dia: ${esc(ef.start)}–${esc(ef.end)}">${esc(ef.start)}–${esc(ef.end)}</span>` : '';
-      if (!arr.length) return `<td class="esc-cell empty${ef.dayOver ? ' esc-hora-over' : ''}" data-act="escEditCell" data-tk="${esc(t.key)}" data-day="${d}"><span class="nm">+</span>${mark}</td>`;
+      if (!arr.length) return leitura
+        ? `<td class="esc-cell empty${ef.dayOver ? ' esc-hora-over' : ''}">${mark}</td>`
+        : `<td class="esc-cell empty${ef.dayOver ? ' esc-hora-over' : ''}" data-act="escEditCell" data-tk="${esc(t.key)}" data-day="${d}"><span class="nm">+</span>${mark}</td>`;
       const cmap = escCellConflictMap(ym, sid, d, t, arr);
       const hasCh = Object.keys(cmap).length > 0;
       const tip = [...Object.values(cmap).map(x => x.msg), escKindLabel(arr[0].kind)].filter(Boolean).join(' — ');
-      const copy = d < g.n ? `<button type="button" class="esc-copy-next" data-act="escCopyNext" data-tk="${esc(t.key)}" data-day="${d}" title="Copiar para o próximo dia">↓</button>` : '';
+      const copy = (!leitura && d < g.n) ? `<button type="button" class="esc-copy-next" data-act="escCopyNext" data-tk="${esc(t.key)}" data-day="${d}" title="Copiar para o próximo dia">↓</button>` : '';
       const dayIso = ym + '-' + String(d).padStart(2, '0');
       const crs = arr.map(a => (ctrHasData() ? ctrCheck(a.doctorId || null, a.raw || '', sid, dayIso) : null));
       const hasCtr = crs.some(r => r && r.k !== 'fora' && r.k !== 'incorreta' && r.k !== 'cedido');
       const hasErr = crs.some(r => r && r.k === 'incorreta');
       const tip2 = [...new Set([tip, ...crs.filter(Boolean).map(r => r.motivo + ': ' + r.detalhe), ef.dayOver ? ('horário deste dia: ' + ef.start + '–' + ef.end) : ''].filter(Boolean))].join(' — ');
       const hits = q ? arr.filter(a => escNameMatches(escAssignName(a), q)).length : 0;
-      return `<td class="esc-cell ${escCellKind(arr)}${hasCh ? ' choque' : ''}${hasCtr ? ' sem-contrato' : ''}${hasErr ? ' info-incorreta' : ''}${hits ? ' esc-hit-cell' : ''}${ef.dayOver ? ' esc-hora-over' : ''}" data-act="escEditCell" data-tk="${esc(t.key)}" data-day="${d}" title="${esc(tip2)}">${arr.map((a, i) => escCellHtml(a, a.doctorId && cmap[a.doctorId] ? cmap[a.doctorId].short : '', crs[i], q)).join('')}${mark}${copy}</td>`;
+      const act = leitura ? '' : ` data-act="escEditCell" data-tk="${esc(t.key)}" data-day="${d}"`;
+      return `<td class="esc-cell ${escCellKind(arr)}${hasCh ? ' choque' : ''}${hasCtr ? ' sem-contrato' : ''}${hasErr ? ' info-incorreta' : ''}${hits ? ' esc-hit-cell' : ''}${ef.dayOver ? ' esc-hora-over' : ''}"${act} title="${esc(tip2)}">${arr.map((a, i) => escCellHtml(a, a.doctorId && cmap[a.doctorId] ? cmap[a.doctorId].short : '', crs[i], q)).join('')}${mark}${copy}</td>`;
     }).join('');
     const dayHit = q && cells.includes('esc-hit');
     return `<tr class="${we ? 'we' : ''}${q && !dayHit ? ' esc-day-nomatch' : ''}${dayHit ? ' esc-hit-row' : ''}" data-day="${d}"><th class="esc-day">${d}<span class="wd">${esc(wday(when))}</span></th>${cells}</tr>`;
   }).join('');
   const printHtml = g.turnos.length ? escPrintTable(ym, sid, g, eid) : '';
-  return header('Mostrar escalas', `${esc(fmtMonth(ym))} · toque na célula para escolher, trocar ou limpar o médico.`, `<button class="btn" data-act="escHome">‹ Voltar</button> ${escMonthSelect()}`) + `
-    <div class="esc-bar">
-      <label>Setor <select data-act="escSetSetor">${opt('__todas__', 'Todas as escalas', '')}${setores.map(s => opt(s.id, s.name, sid)).join('')}</select></label>
-      ${escEscalasOf(sid).length ? `<label>Escala <select data-act="escSetEscala">${escEscalasOf(sid).map(e => opt(e.id, e.name, eid)).join('')}</select></label>` : ''}
-      ${escSearchBarHtml(q ? buscaN : null)}
+  const voltar = leitura
+    ? `<button class="btn" data-act="escGoUpload">‹ Subir arquivos</button>`
+    : `<button class="btn" data-act="escHome">‹ Voltar</button>`;
+  const titulo = leitura ? 'Ver escala' : 'Mostrar escalas';
+  const desc = leitura
+    ? `${esc(fmtMonth(ym))} · escala publicada. Pendências aparecem marcadas em amarelo ou vermelho.`
+    : `${esc(fmtMonth(ym))} · toque na célula para escolher, trocar ou limpar o médico.`;
+  const acoesLeitura = `
+      <button class="btn" data-act="escPrint">Exportar PDF / imprimir</button>`;
+  const acoesEdicao = `
       ${copyBtn}
       ${clearBtn}
       <button class="btn" data-act="escGoConf">Conferir avisos</button>
       <button class="btn primary" data-act="escSalvar">Salvar</button>
       <button class="btn" data-act="escPrint">Exportar PDF / imprimir</button>
-      ${S.esc.undoRepeat ? '<button class="btn" data-act="escUndoRepeat">Desfazer</button>' : ''}
+      ${S.esc.undoRepeat ? '<button class="btn" data-act="escUndoRepeat">Desfazer</button>' : ''}`;
+  return header(titulo, desc, `${voltar} ${escMonthSelect()}`) + `
+    <div class="esc-bar">
+      <label>Setor <select data-act="escSetSetor">${opt('__todas__', 'Todas as escalas', '')}${setores.map(s => opt(s.id, s.name, sid)).join('')}</select></label>
+      ${escEscalasOf(sid).length ? `<label>Escala <select data-act="escSetEscala">${escEscalasOf(sid).map(e => opt(e.id, e.name, eid)).join('')}</select></label>` : ''}
+      ${escSearchBarHtml(q ? buscaN : null)}
+      ${leitura ? acoesLeitura : acoesEdicao}
     </div>
     <span class="esc-badge ${st.k}">${esc(st.label)}</span>
-    ${escAssinaturasBar(sid)}
+    ${leitura ? '' : escAssinaturasBar(sid)}
+    ${leitura ? escPendenciasLeituraHtml(ym) : ''}
     ${emptyState}
-    ${g.empty && !g.turnos.length ? `<div class="esc-bar"><button class="btn" data-act="escStartEmpty">Começar uma grade vazia</button></div>` : ''}
-    ${g.turnos.length ? `<div class="esc-grid-wrap" style="margin-top:10px"><table class="esc-grid esc-vgrid"><thead>${head}</thead><tbody>${body}</tbody></table></div>${printHtml}` : ''}`;
+    ${!leitura && g.empty && !g.turnos.length ? `<div class="esc-bar"><button class="btn" data-act="escStartEmpty">Começar uma grade vazia</button></div>` : ''}
+    ${g.turnos.length ? `<div class="esc-grid-wrap" style="margin-top:10px"><table class="esc-grid esc-vgrid${leitura ? ' esc-grid-leitura' : ''}"><thead>${head}</thead><tbody>${body}</tbody></table></div>${printHtml}` : ''}`;
 }
 
 function escConfRowHtml(w) {
@@ -2969,9 +3046,11 @@ function escPageConf() {
 
 // ── ações ──
 const EscAct = {
-  escHome: () => { S.esc.view = 'home'; S.esc.preview = null; S.esc.mapSheet = null; render(); },
-  escGoImport: () => { S.esc.view = 'import'; render(); },
-  escGoGrid: () => { S.esc.view = 'grid'; if (!S.esc.sectorId) S.esc.sectorId = escSetores().find(s => s.name === 'PEDIATRIA')?.id || escSetores()[0]?.id; render(); },
+  escHome: () => { if (brunaSobeEVe()) { S.page = 'montar'; S.esc.view = 'home'; S.esc.preview = null; S.esc.mapSheet = null; render(); return; } S.esc.view = 'home'; S.esc.preview = null; S.esc.mapSheet = null; render(); },
+  escGoUpload: () => { S.page = 'montar'; S.esc.view = 'home'; S.esc.preview = null; S.esc.mapSheet = null; render(); window.scrollTo(0, 0); },
+  escGoVerEscala: () => { S.page = 'verescala'; S.esc.todas = false; if (!S.esc.sectorId) S.esc.sectorId = escSetores().find(s => s.name === 'PEDIATRIA')?.id || escSetores()[0]?.id; render(); window.scrollTo(0, 0); },
+  escGoImport: () => { if (brunaSobeEVe()) { S.page = 'montar'; render(); return; } S.esc.view = 'import'; render(); },
+  escGoGrid: () => { if (brunaSobeEVe()) { S.page = 'verescala'; S.esc.todas = false; if (!S.esc.sectorId) S.esc.sectorId = escSetores().find(s => s.name === 'PEDIATRIA')?.id || escSetores()[0]?.id; render(); return; } S.esc.view = 'grid'; if (!S.esc.sectorId) S.esc.sectorId = escSetores().find(s => s.name === 'PEDIATRIA')?.id || escSetores()[0]?.id; render(); },
   escStartEmpty: () => {
     const ym = escYm(), sid = S.esc.sectorId, k = escTurnoStoreKey(ym, sid, escEnsureEscala(sid));
     S.data.extraTurnos = S.data.extraTurnos || {};
@@ -3520,9 +3599,9 @@ async function escReadFile(file) {
   render();
 }
 
-// ── v4.22 Fila de importação: o arquivo vai para o Hermes organizar (bucket privado + escala_importacoes) ──
-// A Bruna escolhe o mês e envia. O robô (processar_fila.py, no computador do bot) organiza e devolve um
-// rascunho com pendências; aqui ela confere na mesma tela de conferência de sempre e salva como hoje.
+// ── v4.22 Fila de importação: o arquivo vai para o bucket privado + escala_importacoes ──
+// v4.28: na área da Bruna, ela só envia o arquivo; o sistema organiza, confere e publica.
+// No MASTER da demonstração (e em telas antigas), o rascunho ainda pode ser conferido e salvo na tela.
 const FILA_BUCKET = 'escala-importacoes';
 const FILA_LS = 'escalamed_fila_demo_v1';
 const FILA_TIPOS = { pdf: 'application/pdf', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', xls: 'application/vnd.ms-excel', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', csv: 'text/csv' };
@@ -3547,7 +3626,7 @@ async function filaRecarregar(silencioso) {
     const antes = JSON.stringify((S.data.escalaImportacoes || []).map(x => x.id + x.status));
     S.data.escalaImportacoes = await filaFetch();
     const depois = JSON.stringify(S.data.escalaImportacoes.map(x => x.id + x.status));
-    if (antes !== depois && S.page === 'montar' && S.esc.view === 'import' && !S.esc.preview && !document.querySelector('.modal')) render();
+    if (antes !== depois && !document.querySelector('.modal') && (S.page === 'verescala' || (S.page === 'montar' && (brunaSobeEVe() || (S.esc.view === 'import' && !S.esc.preview))))) render();
     if (window.HermesAvisosFonte && window.HermesAvisosFonte.refresh) window.HermesAvisosFonte.refresh();
   } catch (e) { if (!silencioso) toast('Não consegui atualizar a fila: ' + e.message, true); else console.warn('fila:', e.message); }
 }
@@ -3587,35 +3666,61 @@ async function filaEnviar(file) {
   } finally { S.esc.filaEnviando = false; render(); }
 }
 function filaFmtQuando(t) { const n = validMs(t); if (n == null) return '—'; return fmtDs(n) + ' ' + fmtH(n); }
+function filaStatusView(x) {
+  if (!brunaSobeEVe()) return FILA_STATUS[x.status] || [x.status, '', 'fila-st'];
+  const map = {
+    recebido: ['Recebido', 'O sistema vai organizar e publicar', 'fila-st recebido'],
+    organizando: ['Organizando…', 'O sistema está organizando a escala', 'fila-st organizando'],
+    rascunho_pronto: ['Em publicação', 'O sistema está conferindo e vai publicar', 'fila-st organizando'],
+    salvo: ['Publicado', 'Já está na escala do site' + (x.salvo_em ? ' · ' + filaFmtQuando(x.salvo_em) : ''), 'fila-st salvo'],
+    erro: ['Precisa de ajuda', x.observacoes || 'Não foi possível ler este arquivo. Envie de novo ou use o modelo.', 'fila-st erro']
+  };
+  return map[x.status] || [x.status, '', 'fila-st'];
+}
 function filaListaHtml() {
   const list = (S.data.escalaImportacoes || []).slice(0, 12);
   if (!list.length) return `<p class="muted fila-vazia">Nenhum arquivo enviado ainda.</p>`;
+  const soSobe = brunaSobeEVe();
   return `<div class="fila-lista" role="list">${list.map(x => {
-    const st = FILA_STATUS[x.status] || [x.status, '', 'fila-st'];
+    const st = filaStatusView(x);
     const pend = Array.isArray(x.pendencias) ? x.pendencias.length : 0;
     const nPl = x.rascunho && Array.isArray(x.rascunho.linhas) ? x.rascunho.linhas.length : 0;
-    const det = x.status === 'rascunho_pronto' ? `${nPl.toLocaleString('pt-BR')} plantões · ${pend ? plural(pend, 'pendência', 'pendências') + ' para conferir' : 'sem pendências'}`
+    const det = soSobe ? st[1]
+      : x.status === 'rascunho_pronto' ? `${nPl.toLocaleString('pt-BR')} plantões · ${pend ? plural(pend, 'pendência', 'pendências') + ' para conferir' : 'sem pendências'}`
       : x.status === 'salvo' ? 'Conferido e salvo' + (x.salvo_em ? ' em ' + filaFmtQuando(x.salvo_em) : '')
       : x.status === 'erro' ? (x.observacoes || 'O Hermes não conseguiu ler este arquivo. Mande de novo ou use o modelo.')
       : st[1];
     const ft = (x.tipo || filaExt(x.nome_original) || '').toUpperCase();
-    return `<div class="fila-item" role="listitem" data-st="${esc(x.status)}">
+    const stAttr = soSobe && x.status === 'rascunho_pronto' ? 'organizando' : x.status;
+    return `<div class="fila-item" role="listitem" data-st="${esc(stAttr)}">
       <span class="ft ${esc((x.tipo || '').replace('xls', 'xlsx'))}">${esc(ft)}</span>
       <div class="fila-tx"><b title="${esc(x.nome_original)}">${esc(x.nome_original)}</b><small>${esc(fmtMonth(x.mes_ref))} · enviado ${esc(filaFmtQuando(x.enviado_em))}</small><small class="fila-det">${esc(det)}</small></div>
       <span class="${esc(st[2])}">${esc(st[0])}</span>
-      ${x.status === 'rascunho_pronto' ? `<button class="btn primary small" data-act="escFilaAbrir" data-id="${esc(x.id)}">Conferir</button>` : ''}
+      ${!soSobe && x.status === 'rascunho_pronto' ? `<button class="btn primary small" data-act="escFilaAbrir" data-id="${esc(x.id)}">Conferir</button>` : ''}
     </div>`;
   }).join('')}</div>`;
 }
 function filaEnvioHtml() {
   const ym = escYm(), msg = S.esc.filaMsg;
   const ok = msg && Date.now() - msg.em < 10 * 60e3;
+  const soSobe = brunaSobeEVe();
+  const passos = soSobe
+    ? `<div class="fila-passos"><span><b>1</b> Escolha o mês</span><span><b>2</b> Envie o arquivo</span><span><b>3</b> O sistema organiza</span><span><b>4</b> O sistema publica</span></div>`
+    : `<div class="fila-passos"><span><b>1</b> Escolha o mês</span><span><b>2</b> Envie o arquivo</span><span><b>3</b> O Hermes organiza</span><span><b>4</b> Você confere e salva</span></div>`;
+  const okHtml = ok
+    ? (soSobe
+      ? `<div class="callout info fila-ok" role="status"><b>Recebido, o sistema vai organizar e publicar.</b><div class="muted small">${esc(msg.nome)} · ${esc(fmtMonth(msg.ym))}</div></div>`
+      : `<div class="callout info fila-ok" role="status"><b>Recebido!</b> O Hermes vai organizar e te avisa quando estiver pronto pra conferir.<div class="muted small">${esc(msg.nome)} · ${esc(fmtMonth(msg.ym))}</div></div>`)
+    : '';
+  const ajuda = soSobe
+    ? 'Pode mandar fora do padrão: o sistema acerta setores, nomes e horários. O que não tiver certeza fica marcado na escala publicada. O arquivo original fica guardado só no armazenamento privado do EscalaMed.'
+    : 'Pode mandar fora do padrão: o Hermes acerta setores, nomes e horários. O que ele não tiver certeza volta marcado para você conferir. O arquivo original fica guardado só no armazenamento privado do EscalaMed.';
   return `
     <div class="fila-envio">
-      <div class="fila-passos"><span><b>1</b> Escolha o mês</span><span><b>2</b> Envie o arquivo</span><span><b>3</b> O Hermes organiza</span><span><b>4</b> Você confere e salva</span></div>
-      ${ok ? `<div class="callout info fila-ok" role="status"><b>Recebido!</b> O Hermes vai organizar e te avisa quando estiver pronto pra conferir.<div class="muted small">${esc(msg.nome)} · ${esc(fmtMonth(msg.ym))}</div></div>` : ''}
+      ${passos}
+      ${okHtml}
       <div class="esc-drop fila-drop" id="escDrop">${S.esc.filaEnviando ? '<b>Enviando…</b>Aguarde um instante.' : `<b>Solte o arquivo da escala de ${esc(fmtMonth(ym))} aqui</b>ou toque em “Enviar arquivo”. PDF, Excel, Word ou CSV, do jeito que veio.`}</div>
-      <p class="esc-help">Pode mandar fora do padrão: o Hermes acerta setores, nomes e horários. O que ele não tiver certeza volta marcado para você conferir. O arquivo original fica guardado só no armazenamento privado do EscalaMed.</p>
+      <p class="esc-help">${ajuda}</p>
     </div>
     <h3 class="fila-h">Arquivos enviados <button class="btn small" data-act="escFilaRefresh" title="Atualizar">Atualizar</button></h3>
     ${filaListaHtml()}`;
@@ -3684,10 +3789,11 @@ if (typeof EscAct !== 'undefined') Object.assign(EscAct, {
 document.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files') && S.page === 'montar') { e.preventDefault(); $('#escDrop')?.classList.add('over'); } });
 document.addEventListener('dragleave', e => { if (e.target.id === 'escDrop') e.target.classList.remove('over'); });
 document.addEventListener('drop', e => {
-  if (S.page !== 'montar' || S.esc.view !== 'import') return;
+  if (S.page !== 'montar') return;
+  if (!brunaSobeEVe() && S.esc.view !== 'import') return;
   const f = e.dataTransfer?.files?.[0]; if (!f) return;
   e.preventDefault();
-  run(() => (S.esc.preview ? toast('Termine ou cancele a conferência antes de enviar outro arquivo.', true) : filaEnviar(f)));
+  run(() => ((!brunaSobeEVe() && S.esc.preview) ? toast('Termine ou cancele a conferência antes de enviar outro arquivo.', true) : filaEnviar(f)));
 });
 // ── Habilitações, modelo padrão HMPGL_v1, repetir médico na grade ──
 
@@ -6644,6 +6750,8 @@ if (typeof EscAct !== 'undefined') {
     escEditHorario: el => escEditHorarioOpen(el.dataset.tk, el.dataset.day ? +el.dataset.day : undefined)
   });
 }
+// Na área da Bruna (v4.28), estas ações de montar/editar/salvar ficam bloqueadas no clique.
+const BRUNA_ESC_BLOQUEIO = new Set(['escSalvar','escApplyImport','escFilaAbrir','escStartEmpty','escLimpar','escCopyPrev','escCopyPrevOne','escEditCell','escAddTurno','escDelTurno','escEditHorario','escTurnoTipo','escCopyNext','escGoConf','escConfConfirm','escConfConfirmAll','escConfTrocar','escConfRow','escPrevCell','escMapOk','escFile']);
 // ───────── eventos ─────────
 async function loginRun(fn) { S.login.error = null; try { await fn(); } catch (e) { console.warn(e); S.login.error = e.message || 'Falha na operação'; if (S.gate === 'bruna-login' || S.gate === 'direcao-login') return renderStaffLogin(S.gate === 'direcao-login' ? 'direcao' : 'bruna'); renderLogin(); } }
 async function run(fn) { try { await fn(); } catch (e) { console.warn(e); toast(e.message || 'Falha na operação', true); } }
@@ -6687,11 +6795,18 @@ document.addEventListener('click', e => {
     newRegistration: () => { S.login = { step: 1, mode: 'cadastro' }; renderLogin(); }
   };
   if (H[act]) { e.preventDefault(); H[act](); return; }
-  if (typeof EscAct !== 'undefined' && EscAct[act]) { e.preventDefault(); run(() => EscAct[act](el, e)); }
+  if (typeof EscAct !== 'undefined' && EscAct[act]) {
+    e.preventDefault();
+    if (brunaSobeEVe() && BRUNA_ESC_BLOQUEIO.has(act)) { toast('A escala agora é organizada e publicada pelo sistema. Você só sobe o arquivo e depois vê a escala.', true); return; }
+    run(() => EscAct[act](el, e));
+  }
 });
 document.addEventListener('change', e => {
   const t = e.target;
-  if (t.dataset.act && typeof EscAct !== 'undefined' && EscAct[t.dataset.act] && t.dataset.act !== 'setting') return run(() => EscAct[t.dataset.act](t, e));
+  if (t.dataset.act && typeof EscAct !== 'undefined' && EscAct[t.dataset.act] && t.dataset.act !== 'setting') {
+    if (brunaSobeEVe() && BRUNA_ESC_BLOQUEIO.has(t.dataset.act)) { toast('A escala agora é organizada e publicada pelo sistema. Você só sobe o arquivo e depois vê a escala.', true); return; }
+    return run(() => EscAct[t.dataset.act](t, e));
+  }
   if (t.dataset.act === 'setting') return run(() => A.setting(t.dataset.k, t.checked));
   if (t.id === 'wSector') { wizSet('sector', t.value); wizSet('escala', ''); return render(); }
   if (t.id === 'wEscala') { wizSet('escala', t.value); return render(); }
@@ -6716,7 +6831,10 @@ document.addEventListener('change', e => {
 let typeT;
 document.addEventListener('input', e => {
   if (e.target.tagName === 'SELECT') return; // valor do select só em 'change', para não reconstruir o menu aberto
-  if (e.target.dataset.act && typeof EscAct !== 'undefined' && EscAct[e.target.dataset.act]) { EscAct[e.target.dataset.act](e.target, e); return; }
+  if (e.target.dataset.act && typeof EscAct !== 'undefined' && EscAct[e.target.dataset.act]) {
+    if (brunaSobeEVe() && BRUNA_ESC_BLOQUEIO.has(e.target.dataset.act)) return;
+    EscAct[e.target.dataset.act](e.target, e); return;
+  }
   if (e.target.id === 'wNote') wiz().note = e.target.value;
   const t = e.target; if (t.closest && t.closest('#login')) { const er = $('#login form .err'); if (er) er.remove(); }
   if (t.type !== 'search') return;

@@ -212,7 +212,7 @@
         }
       });
     }
-    /* v4.22: fila de importação — escala organizada pelo Hermes esperando conferência */
+    /* v4.22/v4.28: fila de importação — arquivo recebido; o sistema organiza e publica */
     var fila = Array.isArray(data.escalaImportacoes) ? data.escalaImportacoes : [];
     var prontos = {};
     fila.forEach(function (x) {
@@ -223,7 +223,7 @@
         id: 'fila-pronta-' + ym,
         tipo: 'dinamico',
         prioridade: 90,
-        texto: 'Bruna, a escala de ' + nomeMes(ym) + ' que você enviou está organizada. Confira e salve, por favor.'
+        texto: 'Bruna, a escala de ' + nomeMes(ym) + ' que você enviou está na fila. O sistema vai organizar e publicar.'
       });
     });
     /* Avisos de contratos só na área da Direção (v4.25). */
