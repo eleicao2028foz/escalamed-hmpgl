@@ -1,0 +1,36 @@
+/* v4.34 Radar de Pareceres — combina com o tema Vidro Azul-Escuro */
+.rp-exemplo{background:repeating-linear-gradient(135deg,#fff7d6 0 14px,#fff1bf 14px 28px);border:2px dashed #d9a400;color:#5c4400;border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:13px}
+.rp-exemplo b{background:#d9a400;color:#fff;padding:2px 8px;border-radius:6px;letter-spacing:.06em;margin-right:4px}
+.rp-gate{max-width:440px}.rp-gate-row{display:flex;gap:8px;margin:6px 0}.rp-gate-row input{flex:1;padding:10px 12px;border:1px solid var(--line2,#cbd5e1);border-radius:10px;font-size:16px}
+.rp-lbl{font-weight:700;font-size:13px;color:var(--ink2,#1e293b);display:block;margin-bottom:4px}.rp-err{color:#a3313d;font-weight:700;margin:6px 0}
+.rp-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
+.rp-sel,.rp-q,.rp-per input{padding:7px 10px;border:1px solid var(--line2,#cbd5e1);border-radius:10px;background:#fff;font:inherit;font-size:13px}
+.rp-q{min-width:260px;flex:1}.rp-per{font-size:12px;font-weight:700;color:var(--sub,#64748b);display:flex;gap:6px;align-items:center}
+.rp-kpi-y .kpi-n{color:#b38600}
+.rp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
+.rp-venc .rp-col{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}.rp-venc .rp-col-h{width:100%}.rp-venc .rp-card{flex:1 1 280px;max-width:360px}
+.rp-venc{margin-top:8px}
+.rp-col-h{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;margin:0 0 10px;padding:8px 12px;border-radius:12px;color:#fff;display:flex;justify-content:space-between}
+.rp-h-r{background:#b42335}.rp-h-o{background:#d9700b}.rp-h-y{background:#d9a400}
+.rp-vazio{padding:10px 4px}
+.rp-card{background:var(--card,#fff);border:1px solid var(--line,#e2e8f0);border-radius:18px;box-shadow:var(--card-shadow,0 12px 28px -16px rgba(24,41,70,.22));overflow:hidden;margin-bottom:12px;position:relative}
+.rp-band{display:flex;justify-content:space-between;gap:8px;padding:7px 14px;color:#fff;font-weight:800;font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.rp-sem_atendimento .rp-band{background:linear-gradient(90deg,#b42335,#d6455a)}.rp-atendido_fora_prazo .rp-band{background:linear-gradient(90deg,#d9700b,#f0973a)}.rp-vencendo .rp-band{background:linear-gradient(90deg,#c99400,#e9c13b);color:#3d2e00}
+.rp-atendido_no_prazo .rp-band{background:#0b6c54}.rp-em_aberto .rp-band,.rp-alta_antes .rp-band{background:#284470}
+.rp-pri{font-weight:700;opacity:.95;text-transform:none}
+.rp-body{padding:12px 16px 14px}
+.rp-nome{font-size:20px;font-weight:900;letter-spacing:.01em;margin:0 0 2px;color:var(--ink,#0f172a);text-transform:uppercase;line-height:1.2}
+.rp-loc{font-size:12px;color:var(--sub,#64748b);margin-bottom:8px}
+.rp-dl{margin:0;display:grid;gap:2px}.rp-dl dt{font-size:12px;font-weight:700;color:#456178;margin-top:6px}.rp-dl dd{margin:0;font-size:14px;color:var(--ink2,#1e293b)}
+.rp-lim{margin-top:10px;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:800;letter-spacing:.03em;background:#fbe6e8;color:#8f1d2c}
+.rp-atendido_fora_prazo .rp-lim{background:#fff1dc;color:#8a4a06}.rp-vencendo .rp-lim{background:#fff7d6;color:#6b5200}
+.rp-lim b{font-size:14px;margin-left:4px}
+.rp-acts{margin-top:10px;display:flex;justify-content:flex-end}
+.rp-ciente{margin-top:10px;font-size:12px;color:#0b6c54;background:#e3f6ef;border-radius:10px;padding:6px 10px}
+.rp-ex-tag{font-style:normal;margin-left:6px;font-size:10px;font-weight:900;letter-spacing:.1em;color:#8a6a00;border:1.5px dashed #d9a400;border-radius:6px;padding:1px 6px;background:#fffbe8}
+.rp-hist{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.rp-tbl-wrap{max-height:70vh;overflow:auto}.rp-tbl{font-size:12px;min-width:1700px}.rp-tbl thead th{position:sticky;top:0;background:var(--thead,#f1f5f9);z-index:1}
+.rp-th{cursor:pointer;user-select:none;white-space:nowrap}.rp-th.on{color:var(--blue,#284470)}
+.rp-tbl td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.rp-tbl tr.rp-tr-sem_atendimento td:first-child{box-shadow:inset 4px 0 #b42335}.rp-tbl tr.rp-tr-atendido_fora_prazo td:first-child{box-shadow:inset 4px 0 #d9700b}.rp-tbl tr.rp-tr-vencendo td:first-child{box-shadow:inset 4px 0 #d9a400}
+.tag.yellow{background:#fff7d6;color:#6b5200}
