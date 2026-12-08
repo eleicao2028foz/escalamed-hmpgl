@@ -7532,7 +7532,8 @@ window.addEventListener('hashchange', () => {
     sem_atendimento: ['Sem atendimento', 'red'], atendido_fora_prazo: ['Atendido fora do prazo', 'orange'],
     atendido_no_prazo: ['Atendido no prazo', 'green'], em_aberto: ['Em aberto (no prazo)', 'blue'], alta_antes: ['Saiu antes do prazo', 'gray'],
     vencendo: ['Vencendo (< 2 h)', 'yellow'], nao_medica: ['Especialidade não médica (sem prazo)', 'gray'],
-    residente_sem_preceptor: ['Evolução de residente sem preceptor', 'rp-purple']
+    residente_sem_preceptor: ['Evolução de residente sem preceptor', 'rp-purple'],
+    atendido_tasy_autor_nao_verificado: ['Atendido no Tasy (autor não verificado)', 'teal']
   };
   // v4.37: cartões do Radar = sem atendimento (vermelho), evolução de residente sem preceptor (vermelho com tarja roxa),
   // atendido fora do prazo (laranja) e vencendo (amarelo)
@@ -7636,7 +7637,8 @@ window.addEventListener('hashchange', () => {
     ['setor', 'Setor/leito', r => [r.setor, r.leito].filter(Boolean).join(' · ')], ['solicitante', 'Solicitante', r => r.solicitante], ['especialidade', 'Especialidade', r => r.especialidade],
     ['prioridade', 'Prioridade', r => PRI[r.prioridade] || r.prioridade], ['prazo_horas', 'Prazo', r => r.prazo_horas != null ? horas(+r.prazo_horas) : 'sem prazo'],
     ['primeira_evolucao_em', 'Primeira evolução', r => dt(r.primeira_evolucao_em)], ['_tempo', 'Tempo de resposta', r => horas(tempoResp(r))],
-    ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); if (s === 'residente_sem_preceptor') { const p = prazoResidente(r); return p ? `Evolução do residente ${p === 'dentro' ? 'dentro' : 'fora'} do prazo (sem aval de especialista)` : 'Sem aval de especialista'; } return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : 'Em aberto'; }],
+    ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); if (s === 'atendido_tasy_autor_nao_verificado') { if (!r.primeira_evolucao_em || !r.prazo_limite) return 'Desconhecido (Tasy respondido, sem data da resposta)'; return new Date(r.primeira_evolucao_em) <= new Date(r.prazo_limite) ? 'Sim' : 'Não'; }
+    if (s === 'residente_sem_preceptor') { const p = prazoResidente(r); return p ? `Evolução do residente ${p === 'dentro' ? 'dentro' : 'fora'} do prazo (sem aval de especialista)` : 'Sem aval de especialista'; } return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : 'Em aberto'; }],
     ['quem_atendeu', 'Quem atendeu (tipo)', r => r.quem_atendeu ? `${r.quem_atendeu}${r.tipo_atendente ? ` (${TIPO[r.tipo_atendente] || r.tipo_atendente})` : ''}` : '—'],
     ['especialistas_escalados', 'Especialista(s) da escala', r => lista(r.especialistas_escalados).join('; ') || '—'],
     ['atendente_era_escalado', 'Era o escalado', r => r.atendente_era_escalado == null ? '—' : r.atendente_era_escalado ? 'Sim' : 'Não'],
