@@ -102,6 +102,9 @@ const hasAccount = id => IDX.account.has(id);
 const pubShift = s => (IDX.sched.get(s.schedule_id)?.status || 'published') === 'published';
 const isMaster = () => S.me?.kind === 'master';
 const isEscalista = () => S.me?.kind === 'escalista' || S.me?.kind === 'master';
+// v4.37: papel "direcao" = login próprio da Direção (só Radar e Relatório de Pareceres)
+const isDirecaoRole = () => S.me?.kind === 'direcao';
+const podeDirecao = () => isEscalista() || isDirecaoRole();
 // v4.28: na área da Bruna ela só sobe os arquivos e vê a escala; o sistema organiza, confere e publica.
 // v4.30: Trocas do WhatsApp — Salvar revisão confirma o que gravou; Aplicar explica o motivo quando não acha o plantão (não sobrescreve a observação da revisão).
 // v4.31: Contratos e Relatório do mês voltam à área administrativa (tinham ido para a Direção na v4.25); o botão e os títulos “BRUNA” passam a “ADMINISTRATIVO”.
@@ -570,13 +573,15 @@ function route() {
   if (gate === 'bruna-login') { hideShell(); return renderStaffLogin('bruna'); }
   // v4.35: a Direção passa a ter as telas do Radar de Pareceres e do Relatório de Pareceres (antes “Em construção”).
   if (gate === 'direcao' || gate === 'direcao-login') {
-    if (REAL && !(S.user && S.me && isEscalista())) { hideShell(); return renderStaffLogin('direcao'); }
-    if (!REAL && !(S.me && isEscalista())) { hideShell(); return renderStaffLogin('direcao'); }
+    if (REAL && !(S.user && S.me && podeDirecao())) { hideShell(); return renderStaffLogin('direcao'); }
+    if (!REAL && !(S.me && podeDirecao())) { hideShell(); return renderStaffLogin('direcao'); }
     S.gate = 'direcao';
     if (!['radar', 'relpareceres'].includes(S.page)) S.page = 'radar';
     if ((location.hash || '').replace(/^#/, '') !== 'direcao') history.replaceState(null, '', location.pathname + location.search + '#direcao');
     showShell(); return;
   }
+  // v4.37: a conta da Direção nunca entra no ADMINISTRATIVO; vai sempre para a área da Direção
+  if (k === 'direcao') { S.gate = 'direcao'; if (!['radar', 'relpareceres'].includes(S.page)) S.page = 'radar'; if ((location.hash || '').replace(/^#/, '') !== 'direcao') history.replaceState(null, '', location.pathname + location.search + '#direcao'); showShell(); return; }
   if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || monthDefaultFor(k); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
   hideShell();
   renderPortal();
@@ -921,7 +926,7 @@ function renderStaffLogin(dest) {
   const err = S.login?.error ? `<p class="portal-err">${esc(S.login.error)}</p>` : '';
   const titulo = dest === 'direcao' ? 'Acesso da Direção' : 'Acesso administrativo';
   const sub = dest === 'direcao'
-    ? 'Neste navegador ainda não há uma sessão. Entre com o usuário e a senha da equipe para abrir a Direção.'
+    ? 'Neste navegador ainda não há uma sessão. Entre com o usuário e a senha da Direção, ou com o login da equipe, para abrir a Direção.'
     : 'Neste navegador ainda não há uma sessão. Entre com o usuário e a senha para abrir o app.';
   document.body.classList.add('portal-mode');
   document.body.classList.remove('doctor-mode', 'direcao-mode');
@@ -1028,7 +1033,7 @@ function showShell() {
   render();
 }
 function render() {
-  if (!S.me || !['master', 'doctor', 'escalista'].includes(S.me.kind)) return route();
+  if (!S.me || !['master', 'doctor', 'escalista', 'direcao'].includes(S.me.kind)) return route();
   if (isEscalista()) filaPoll();
   const items = navItems();
   if (!items.some(i => i[0] === S.page)) S.page = items[0][0];
@@ -7514,12 +7519,9 @@ window.addEventListener('hashchange', () => {
 });
 // ───────── v4.34 Radar de Pareceres (módulo; fonte também em /workspace/pareceres_radar/ui/pareceres-radar.js) ─────────
 // EscalaMed v4.34 — Radar de Pareceres + Relatório de Pareceres (perfil ADMINISTRATIVO)
-// Dados em public.parecer_monitor (RLS: só is_master()). A senha da tela é uma 2ª trava de interface;
-// a proteção real dos dados é o RLS. Enquanto a varredura do Tasy não carrega nada, a tela mostra EXEMPLO.
+// Dados em public.parecer_monitor (RLS: só is_master()). v4.37: sem a senha 123456; o acesso é pelo login da equipe na entrada da Direção.
 (function () {
   'use strict';
-  const RP_SENHA = '123456';
-  const RP_KEY = 'escalamed_radar_ok';
   const TZ = 'America/Sao_Paulo';
   const R = { rows: [], loaded: false, loading: false, err: null, hist: false,
     f: { setor: '', esp: '' },
@@ -7574,12 +7576,7 @@ window.addEventListener('hashchange', () => {
     if (['radar', 'relpareceres'].includes(S.page)) render();
   }
 
-  const liberado = () => { try { return sessionStorage.getItem(RP_KEY) === '1'; } catch (_) { return false; } };
-  function gate(titulo) {
-    return header(titulo, 'Área protegida: contém nome de paciente.') + `<div class="card rp-gate"><form id="rpGateForm" onsubmit="return false"><label class="rp-lbl" for="rpSenha">Senha de acesso</label>
-      <div class="rp-gate-row"><input id="rpSenha" type="password" inputmode="numeric" autocomplete="off" placeholder="Digite a senha"><button class="btn primary" data-act="rpEntrar">Entrar</button></div>
-      ${R.gateErr ? `<p class="rp-err">${e(R.gateErr)}</p>` : ''}<p class="muted small">A senha vale até fechar o navegador.</p></form></div>`;
-  }
+  // v4.37: sem a senha 123456 do Radar/Relatório. O acesso continua protegido pelo login da equipe na entrada da Direção e pelo RLS (só master).
   const banner = () => R.err ? `<div class="callout warn">Não foi possível ler os pareceres agora: ${e(R.err)}. Toque em Atualizar.</div>` : '';
   const vazioMsg = () => `<div class="card rp-vazio-geral"><h2>Nenhuma pendência</h2><p class="muted">Ainda não há pareceres carregados da varredura do Tasy, ou não há pendências. A varredura roda todo dia às 8h. Toque em <b>Atualizar</b> depois dela.</p></div>`;
   const sel = (act, val, opts, todos) => `<select data-act="${act}" class="rp-sel"><option value="">${e(todos)}</option>${opts.map(o => `<option value="${e(o)}" ${o === val ? 'selected' : ''}>${e(o)}</option>`).join('')}</select>`;
@@ -7607,7 +7604,6 @@ window.addEventListener('hashchange', () => {
   }
 
   PAGES.radar = () => {
-    if (!liberado()) return gate('Radar de Pareceres');
     if (!R.loaded) { carregar(); return header('Radar de Pareceres', 'Carregando…'); }
     const now = Date.now();
     const base = R.rows.filter(r => !r.nao_medica && r.situacao !== 'nao_medica').map(r => ({ r, s: sitViva(r, now) })).filter(x => (!R.f.setor || x.r.setor === R.f.setor) && (!R.f.esp || x.r.especialidade === R.f.esp));
@@ -7663,7 +7659,6 @@ window.addEventListener('hashchange', () => {
     return out.sort((a, b) => { const x = sortVal(a, f.sort), y = sortVal(b, f.sort); return x < y ? -d : x > y ? d : 0; });
   }
   PAGES.relpareceres = () => {
-    if (!liberado()) return gate('Relatório de Pareceres');
     if (!R.loaded) { carregar(); return header('Relatório de Pareceres', 'Carregando…'); }
     const rows = relFiltrados(), f = R.rel, size = 100, pages = Math.max(1, Math.ceil(rows.length / size)); f.pg = Math.min(f.pg, pages);
     const vis = rows.slice((f.pg - 1) * size, f.pg * size);
@@ -7706,7 +7701,6 @@ window.addEventListener('hashchange', () => {
   const reRender = (foco) => { render(); if (foco) { const n = document.querySelector(foco); if (n) { n.focus(); if (n.setSelectionRange && n.type === 'text') n.setSelectionRange(n.value.length, n.value.length); } } };
   let qT;
   Object.assign(EscAct, {
-    rpEntrar: () => { const v = ($('#rpSenha')?.value || '').trim(); if (v === RP_SENHA) { try { sessionStorage.setItem(RP_KEY, '1'); } catch (_) {} R.gateErr = null; carregar(true); render(); } else { R.gateErr = 'Senha incorreta.'; render(); } },
     rpRecarregar: () => carregar(true),
     rpHist: () => { R.hist = !R.hist; render(); },
     rpCiente: el => abrirCiente(el.dataset.id), rpCienteOk: el => confirmarCiente(el.dataset.id),
@@ -7719,8 +7713,6 @@ window.addEventListener('hashchange', () => {
     rpPg: el => { R.rel.pg = +el.dataset.p; render(); window.scrollTo(0, 0); },
     rpCsv: () => csv()
   });
-  // Enter na senha
-  document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target && ev.target.id === 'rpSenha') { ev.preventDefault(); EscAct.rpEntrar(); } });
 
   // v4.35: Radar e Relatório de Pareceres só no perfil DIREÇÃO (saíram do ADMINISTRATIVO).
   const navOrig = navItems;
