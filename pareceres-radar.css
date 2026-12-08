@@ -1,6 +1,4 @@
 /* v4.34 Radar de Pareceres — combina com o tema Vidro Azul-Escuro */
-.rp-exemplo{background:repeating-linear-gradient(135deg,#fff7d6 0 14px,#fff1bf 14px 28px);border:2px dashed #d9a400;color:#5c4400;border-radius:14px;padding:10px 14px;margin-bottom:14px;font-size:13px}
-.rp-exemplo b{background:#d9a400;color:#fff;padding:2px 8px;border-radius:6px;letter-spacing:.06em;margin-right:4px}
 .rp-gate{max-width:440px}.rp-gate-row{display:flex;gap:8px;margin:6px 0}.rp-gate-row input{flex:1;padding:10px 12px;border:1px solid var(--line2,#cbd5e1);border-radius:10px;font-size:16px}
 .rp-lbl{font-weight:700;font-size:13px;color:var(--ink2,#1e293b);display:block;margin-bottom:4px}.rp-err{color:#a3313d;font-weight:700;margin:6px 0}
 .rp-filtros{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:4px 0 14px}
@@ -27,10 +25,10 @@
 .rp-lim b{font-size:14px;margin-left:4px}
 .rp-acts{margin-top:10px;display:flex;justify-content:flex-end}
 .rp-ciente{margin-top:10px;font-size:12px;color:#0b6c54;background:#e3f6ef;border-radius:10px;padding:6px 10px}
-.rp-ex-tag{font-style:normal;margin-left:6px;font-size:10px;font-weight:900;letter-spacing:.1em;color:#8a6a00;border:1.5px dashed #d9a400;border-radius:6px;padding:1px 6px;background:#fffbe8}
 .rp-hist{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
 .rp-tbl-wrap{max-height:70vh;overflow:auto}.rp-tbl{font-size:12px;min-width:1700px}.rp-tbl thead th{position:sticky;top:0;background:var(--thead,#f1f5f9);z-index:1}
 .rp-th{cursor:pointer;user-select:none;white-space:nowrap}.rp-th.on{color:var(--blue,#284470)}
 .rp-tbl td{white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis}
 .rp-tbl tr.rp-tr-sem_atendimento td:first-child{box-shadow:inset 4px 0 #b42335}.rp-tbl tr.rp-tr-atendido_fora_prazo td:first-child{box-shadow:inset 4px 0 #d9700b}.rp-tbl tr.rp-tr-vencendo td:first-child{box-shadow:inset 4px 0 #d9a400}
 .tag.yellow{background:#fff7d6;color:#6b5200}
+.rp-vazio-geral{text-align:center;padding:28px 16px}

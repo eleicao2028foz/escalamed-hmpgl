@@ -566,7 +566,15 @@ function route() {
   if ((gate === 'direcao' || gate === 'direcao-login') && REAL && S.user && !S.me && !S._resolvingDirecao) { S.gate = 'direcao'; S._resolvingDirecao = true; return resolveAccess().finally(() => { S._resolvingDirecao = false; }); }
   if (gate === 'portal') { hideShell(); return renderPortal(); }
   if (gate === 'bruna-login') { hideShell(); return renderStaffLogin('bruna'); }
-  if (gate === 'direcao' || gate === 'direcao-login') { hideShell(); return renderDirecao(); }
+  // v4.35: a Direção passa a ter as telas do Radar de Pareceres e do Relatório de Pareceres (antes “Em construção”).
+  if (gate === 'direcao' || gate === 'direcao-login') {
+    if (REAL && !(S.user && S.me && isEscalista())) { hideShell(); return renderStaffLogin('direcao'); }
+    if (!REAL && !(S.me && isEscalista())) { hideShell(); return renderStaffLogin('direcao'); }
+    S.gate = 'direcao';
+    if (!['radar', 'relpareceres'].includes(S.page)) S.page = 'radar';
+    if ((location.hash || '').replace(/^#/, '') !== 'direcao') history.replaceState(null, '', location.pathname + location.search + '#direcao');
+    showShell(); return;
+  }
   if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || monthDefaultFor(k); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
   hideShell();
   renderPortal();
@@ -1030,7 +1038,7 @@ function render() {
   const backNav = inDirecao() ? `<button type="button" class="nav-link nav-back" data-act="backPortal"><span class="nav-ico" aria-hidden="true">‹</span><span class="nav-label">Voltar</span></button>` : '';
   $('#nav').innerHTML = backNav + items.map(([k, ic, label, n]) => `<button class="nav-link ${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span class="nav-ico">${navIco(k, ic)}</span><span class="nav-label">${esc(label)}</span>${n ? `<span class="nav-count">${n}</span>` : ''}</button>`).join('');
   $('#bottomNav').innerHTML = isMaster() ? '' : items.map(([k, ic, label, n]) => `<button class="${S.page === k ? 'active' : ''}" data-act="nav" data-page="${k}"><span>${navIco(k, ic)}</span>${esc(label.replace('Escala do setor', 'Setor').replace('Meus plantões', 'Plantões'))}${n ? `<b>${n}</b>` : ''}</button>`).join('');
-  const name = isMaster() ? (REAL ? (S.me.display_name || 'BRUNA') : 'Coordenação (MASTER)') : (myDoc()?.name || (S.me.kind === 'escalista' ? 'Escalista' : ''));
+  const name = inDirecao() ? 'Direção' : isMaster() ? (REAL ? (S.me.display_name || 'BRUNA') : 'Coordenação (MASTER)') : (myDoc()?.name || (S.me.kind === 'escalista' ? 'Escalista' : ''));
   const av = isMaster() ? (REAL ? (name.trim().charAt(0) || 'B') : 'M') : initials(name);
   const sub = inDirecao() ? 'Direção' : (isMaster() ? (REAL ? 'MASTER' : '') : (S.me.kind === 'escalista' ? (brunaSobeEVe() ? 'Sobe os arquivos' : 'Monta a escala') : ''));
   const backWho = inDirecao() ? `<button class="btn small" data-act="backPortal">Voltar</button>` : '';
@@ -7511,7 +7519,7 @@ window.addEventListener('hashchange', () => {
   const RP_SENHA = '123456';
   const RP_KEY = 'escalamed_radar_ok';
   const TZ = 'America/Sao_Paulo';
-  const R = { rows: [], loaded: false, loading: false, err: null, exemplo: false, hist: false,
+  const R = { rows: [], loaded: false, loading: false, err: null, hist: false,
     f: { setor: '', esp: '' },
     rel: { sort: 'data_pedido', dir: 'desc', q: '', setor: '', esp: '', sit: '', de: '', ate: '', pg: 1 } };
   window.RadarPareceres = R;
@@ -7519,7 +7527,7 @@ window.addEventListener('hashchange', () => {
   const SIT = {
     sem_atendimento: ['Sem atendimento', 'red'], atendido_fora_prazo: ['Atendido fora do prazo', 'orange'],
     atendido_no_prazo: ['Atendido no prazo', 'green'], em_aberto: ['Em aberto (no prazo)', 'blue'], alta_antes: ['Saiu antes do prazo', 'gray'],
-    vencendo: ['Vencendo (< 2 h)', 'yellow']
+    vencendo: ['Vencendo (< 2 h)', 'yellow'], nao_medica: ['Especialidade não médica (sem prazo)', 'gray']
   };
   const PRI = { emergencia: 'Emergência', urgencia: 'Urgência', eletiva: 'Eletiva' };
   const TIPO = { especialista: 'Especialista', residente_com_preceptor: 'Residente c/ preceptor', residente_sem_preceptor: 'Residente SEM preceptor', outro: 'Outro' };
@@ -7538,34 +7546,18 @@ window.addEventListener('hashchange', () => {
   }
   function tempoResp(r) { if (!r.primeira_evolucao_em || !r.data_pedido) return null; return (new Date(r.primeira_evolucao_em) - new Date(r.data_pedido)) / 3600e3; }
 
-  function exemplo() {
-    const now = Date.now(), h = 3600e3;
-    const mk = (i, o) => Object.assign({ id: 'ex' + i, parecer: 'EX-' + (900 + i), atendimento: 'EX' + (1000 + i), status_adm: 'aberto', houve_troca: false, especialistas_escalados: [], empresa_contrato: 'EMPRESA EXEMPLO LTDA', solicitante: 'Médico solicitante (exemplo)', _exemplo: true }, o);
-    const iso = t => new Date(t).toISOString();
-    return [
-      mk(1, { paciente: 'PACIENTE EXEMPLO UM', setor: 'PS – D', leito: '04', especialidade: 'ORTOPEDIA', prioridade: 'urgencia', prazo_horas: 4, data_pedido: iso(now - 9 * h), prazo_limite: iso(now - 5 * h), situacao: 'em_aberto', especialistas_escalados: ['Dr. Exemplo Ortopedista'] }),
-      mk(2, { paciente: 'PACIENTE EXEMPLO DOIS', setor: 'Clínica D', leito: '12B', especialidade: 'CIRURGIA VASCULAR', prioridade: 'eletiva', prazo_horas: 24, data_pedido: iso(now - 30 * h), prazo_limite: iso(now - 6 * h), situacao: 'em_aberto', especialistas_escalados: ['Dra. Exemplo Vascular', 'Dr. Exemplo Sobreaviso'], houve_troca: true }),
-      mk(3, { paciente: 'PACIENTE EXEMPLO TRÊS', setor: 'Unid. Internação Cirúrgica', leito: '21', especialidade: 'NEUROCIRURGIA', prioridade: 'emergencia', prazo_horas: 1, data_pedido: iso(now - 7 * h), prazo_limite: iso(now - 6 * h), primeira_evolucao_em: iso(now - 4 * h), quem_atendeu: 'Dr. Exemplo Neuro', tipo_atendente: 'especialista', situacao: 'atendido_fora_prazo', especialistas_escalados: ['Dr. Exemplo Neuro'], atendente_era_escalado: true }),
-      mk(4, { paciente: 'PACIENTE EXEMPLO QUATRO', setor: 'UTI Adulto 4', leito: '03', especialidade: 'CARDIOLOGIA', prioridade: 'urgencia', prazo_horas: 6, data_pedido: iso(now - 5 * h), prazo_limite: iso(now + 1 * h), situacao: 'em_aberto', especialistas_escalados: ['Dra. Exemplo Cardio'] }),
-      mk(5, { paciente: 'PACIENTE EXEMPLO CINCO', setor: 'Clínica D', leito: '08', especialidade: 'NEFROLOGIA', prioridade: 'eletiva', prazo_horas: 24, data_pedido: iso(now - 20 * h), prazo_limite: iso(now + 4 * h), primeira_evolucao_em: iso(now - 15 * h), quem_atendeu: 'Dr. Exemplo Residente (de acordo com preceptor)', tipo_atendente: 'residente_com_preceptor', situacao: 'atendido_no_prazo', especialistas_escalados: ['Dr. Exemplo Nefro'], atendente_era_escalado: false }),
-      mk(6, { paciente: 'PACIENTE EXEMPLO SEIS', setor: 'PS – D', leito: 'Box 2', especialidade: 'CIRURGIA GERAL', prioridade: 'urgencia', prazo_horas: 4, data_pedido: iso(now - 12 * h), prazo_limite: iso(now - 8 * h), primeira_evolucao_em: iso(now - 2 * h), quem_atendeu: 'Dr. Exemplo R2 (sem menção ao preceptor)', tipo_atendente: 'residente_sem_preceptor', situacao: 'sem_atendimento', especialistas_escalados: ['Dr. Exemplo Cirurgião'] }),
-      mk(7, { paciente: 'PACIENTE EXEMPLO SETE', setor: 'Unid. Internação Cirúrgica', leito: '15', especialidade: 'UROLOGIA', prioridade: 'eletiva', prazo_horas: 24, data_pedido: iso(now - 40 * h), prazo_limite: iso(now - 16 * h), situacao: 'sem_atendimento', especialistas_escalados: ['Dr. Exemplo Uro'], status_adm: 'ciente', observacao_adm: 'Cobrado da empresa (exemplo).', ciente_em: iso(now - 3 * h), ciente_por: 'ADMINISTRATIVO' }),
-      mk(8, { paciente: 'PACIENTE EXEMPLO OITO', setor: 'UTI Adulto 4', leito: '07', especialidade: 'INFECTOLOGIA', prioridade: 'eletiva', prazo_horas: 24, data_pedido: iso(now - 10 * h), prazo_limite: iso(now + 14 * h), situacao: 'em_aberto', especialistas_escalados: ['Dra. Exemplo Infecto'] })
-    ];
-  }
-
   async function carregar(force) {
     if (R.loading || (R.loaded && !force)) return;
     R.loading = true; R.err = null;
+    // v4.35: só dados reais. Sem fallback para exemplo.
     try {
-      if (!REAL) { R.rows = exemplo(); R.exemplo = true; }
+      if (!REAL || !S.sb && !(await sbClient())) { R.rows = []; }
       else {
-        if (!S.sb) await sbClient();
         let out = [], from = 0; const step = 1000;
         for (;;) { const { data, error } = await S.sb.from('parecer_monitor').select('*').order('data_pedido', { ascending: false }).range(from, from + step - 1); if (error) throw new Error(error.message); out = out.concat(data || []); if (!data || data.length < step) break; from += step; }
-        if (out.length) { R.rows = out; R.exemplo = false; } else { R.rows = exemplo(); R.exemplo = true; }
+        R.rows = out;
       }
-    } catch (er) { console.warn(er); R.err = er.message; R.rows = exemplo(); R.exemplo = true; }
+    } catch (er) { console.warn(er); R.err = er.message; R.rows = []; }
     R.loaded = true; R.loading = false;
     if (['radar', 'relpareceres'].includes(S.page)) render();
   }
@@ -7576,7 +7568,8 @@ window.addEventListener('hashchange', () => {
       <div class="rp-gate-row"><input id="rpSenha" type="password" inputmode="numeric" autocomplete="off" placeholder="Digite a senha"><button class="btn primary" data-act="rpEntrar">Entrar</button></div>
       ${R.gateErr ? `<p class="rp-err">${e(R.gateErr)}</p>` : ''}<p class="muted small">A senha vale até fechar o navegador.</p></form></div>`;
   }
-  const banner = () => R.exemplo ? `<div class="rp-exemplo"><b>EXEMPLO</b> · dados fictícios só para mostrar a tela. ${REAL ? 'A primeira varredura do Tasy ainda não foi carregada.' : 'Modo demonstração.'}${R.err ? ` <span class="muted">(${e(R.err)})</span>` : ''}</div>` : '';
+  const banner = () => R.err ? `<div class="callout warn">Não foi possível ler os pareceres agora: ${e(R.err)}. Toque em Atualizar.</div>` : '';
+  const vazioMsg = () => `<div class="card rp-vazio-geral"><h2>Nenhuma pendência</h2><p class="muted">Ainda não há pareceres carregados da varredura do Tasy, ou não há pendências. A varredura roda todo dia às 8h. Toque em <b>Atualizar</b> depois dela.</p></div>`;
   const sel = (act, val, opts, todos) => `<select data-act="${act}" class="rp-sel"><option value="">${e(todos)}</option>${opts.map(o => `<option value="${e(o)}" ${o === val ? 'selected' : ''}>${e(o)}</option>`).join('')}</select>`;
   const uniq = k => [...new Set(R.rows.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
@@ -7584,7 +7577,7 @@ window.addEventListener('hashchange', () => {
     const esc_ = lista(r.especialistas_escalados);
     const limTxt = s === 'vencendo' ? 'PRAZO VENCE EM' : (s === 'atendido_fora_prazo' ? 'PRAZO EXPIRADO EM' : 'PRAZO EXPIRADO EM');
     return `<article class="rp-card rp-${s}">
-      <div class="rp-band"><span>${e(r.especialidade || '—')}${r._exemplo ? ' <i class="rp-ex-tag">EXEMPLO</i>' : ''}</span><span class="rp-pri">${e(PRI[r.prioridade] || r.prioridade || '')}${r.prazo_horas != null ? ` · prazo ${e(horas(+r.prazo_horas))}` : ''}</span></div>
+      <div class="rp-band"><span>${e(r.especialidade || '—')}</span><span class="rp-pri">${e(PRI[r.prioridade] || r.prioridade || '')}${r.prazo_horas != null ? ` · prazo ${e(horas(+r.prazo_horas))}` : ''}</span></div>
       <div class="rp-body">
         <h3 class="rp-nome">${e(r.paciente || '—')}</h3>
         <div class="rp-loc">${e(r.setor || '')}${r.leito ? ` · leito ${e(r.leito)}` : ''}${r.atendimento ? ` · atend. ${e(r.atendimento)}` : ''}</div>
@@ -7603,12 +7596,13 @@ window.addEventListener('hashchange', () => {
     if (!liberado()) return gate('Radar de Pareceres');
     if (!R.loaded) { carregar(); return header('Radar de Pareceres', 'Carregando…'); }
     const now = Date.now();
-    const base = R.rows.map(r => ({ r, s: sitViva(r, now) })).filter(x => (!R.f.setor || x.r.setor === R.f.setor) && (!R.f.esp || x.r.especialidade === R.f.esp));
+    const base = R.rows.filter(r => !r.nao_medica && r.situacao !== 'nao_medica').map(r => ({ r, s: sitViva(r, now) })).filter(x => (!R.f.setor || x.r.setor === R.f.setor) && (!R.f.esp || x.r.especialidade === R.f.esp));
+    const semDados = !R.rows.length;
     const abertos = base.filter(x => x.r.status_adm !== 'ciente');
     const grp = k => abertos.filter(x => x.s === k).sort((a, b) => new Date(b.r.data_pedido) - new Date(a.r.data_pedido));
     const sem = grp('sem_atendimento'), fora = grp('atendido_fora_prazo'), venc = grp('vencendo');
     const hist = base.filter(x => x.r.status_adm === 'ciente').sort((a, b) => new Date(b.r.ciente_em || 0) - new Date(a.r.ciente_em || 0));
-    const ult = R.rows.filter(r => !r._exemplo).map(r => r.ultima_varredura).filter(Boolean).sort().pop();
+    const ult = R.rows.map(r => r.ultima_varredura).filter(Boolean).sort().pop();
     const col = (t, cls, arr, vazio) => `<section class="rp-col"><h2 class="rp-col-h rp-h-${cls}">${e(t)} <b>${arr.length}</b></h2>${arr.length ? arr.map(x => cartao(x.r, x.s)).join('') : `<p class="muted small rp-vazio">${e(vazio)}</p>`}</section>`;
     return header('Radar de Pareceres', `Pareceres sem atendimento ou fora do prazo do contrato${ult ? ` · última varredura do Tasy ${e(dt(ult))}` : ''}`,
       `<button class="btn small" data-act="rpRecarregar">Atualizar</button><button class="btn small" data-act="nav" data-page="relpareceres">Relatório de Pareceres</button>`) + banner() + `
@@ -7620,7 +7614,8 @@ window.addEventListener('hashchange', () => {
       </div>
       <div class="rp-filtros">${sel('rpFSetor', R.f.setor, uniq('setor'), 'Todos os setores')}${sel('rpFEsp', R.f.esp, uniq('especialidade'), 'Todas as especialidades')}
         <button class="btn small" data-act="rpHist">${R.hist ? 'Esconder histórico' : `Ver histórico (${hist.length})`}</button></div>
-      <div class="rp-grid">${col('Sem atendimento', 'r', sem, 'Nenhum parecer sem atendimento.')}${col('Atendido fora do prazo', 'o', fora, 'Nenhum atendimento fora do prazo.')}</div>
+      ${semDados ? vazioMsg() : ''}
+      <div class="rp-grid" ${semDados ? 'hidden' : ''}>${col('Sem atendimento', 'r', sem, 'Nenhum parecer sem atendimento.')}${col('Atendido fora do prazo', 'o', fora, 'Nenhum atendimento fora do prazo.')}</div>
       ${venc.length ? `<div class="rp-venc">${col('Vencendo (menos de 2 h)', 'y', venc, '')}</div>` : ''}
       ${R.hist ? `<div class="card"><div class="card-head"><h2>Histórico (marcados como Ciente)</h2></div><div class="rp-hist">${hist.length ? hist.map(x => cartao(x.r, x.s)).join('') : '<p class="muted small">Nada no histórico.</p>'}</div></div>` : ''}`;
   };
@@ -7669,7 +7664,7 @@ window.addEventListener('hashchange', () => {
       </div>
       <p class="muted small">${rows.length.toLocaleString('pt-BR')} pedido(s) · ${aval ? `${Math.round(noPrazo / aval * 100)}% atendidos no prazo entre os já avaliados` : 'nenhum avaliado ainda'} · toque no título da coluna para ordenar</p>
       <div class="table-wrap rp-tbl-wrap"><table class="tbl rp-tbl"><thead><tr>${COLS.map(([k, l]) => `<th data-act="rpSort" data-k="${k}" class="rp-th ${f.sort === k ? 'on' : ''}">${e(l)}${f.sort === k ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
-      <tbody>${vis.length ? vis.map(r => { const s = sitViva(r); return `<tr class="rp-tr-${s}">${COLS.map(([k, , fn]) => k === '_sit' ? `<td><span class="tag ${SIT[s] ? SIT[s][1] : 'gray'}">${e(fn(r))}</span></td>` : `<td>${e(fn(r) ?? '—')}</td>`).join('')}</tr>`; }).join('') : `<tr><td colspan="${COLS.length}" class="empty">Nenhum pedido para os filtros.</td></tr>`}</tbody></table></div>
+      <tbody>${vis.length ? vis.map(r => { const s = sitViva(r); return `<tr class="rp-tr-${s}">${COLS.map(([k, , fn]) => k === '_sit' ? `<td><span class="tag ${SIT[s] ? SIT[s][1] : 'gray'}">${e(fn(r))}</span></td>` : `<td>${e(fn(r) ?? '—')}</td>`).join('')}</tr>`; }).join('') : `<tr><td colspan="${COLS.length}" class="empty">${R.rows.length ? 'Nenhum pedido para os filtros.' : 'Nenhum parecer carregado ainda: a varredura do Tasy está em andamento.'}</td></tr>`}</tbody></table></div>
       ${pages > 1 ? `<div class="pager"><button class="btn small" data-act="rpPg" data-p="${f.pg - 1}" ${f.pg <= 1 ? 'disabled' : ''}>‹ Anterior</button><span>Página ${f.pg} de ${pages}</span><button class="btn small" data-act="rpPg" data-p="${f.pg + 1}" ${f.pg >= pages ? 'disabled' : ''}>Próxima ›</button></div>` : ''}`;
   };
 
@@ -7677,7 +7672,7 @@ window.addEventListener('hashchange', () => {
     const rows = relFiltrados(), q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const txt = '\ufeff' + [COLS.map(c => q(c[1])).join(';')].concat(rows.map(r => COLS.map(([, , fn]) => q(fn(r))).join(';'))).join('\r\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/csv;charset=utf-8' }));
-    a.download = `relatorio_pareceres_${new Date().toISOString().slice(0, 10)}${R.exemplo ? '_EXEMPLO' : ''}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    a.download = `relatorio_pareceres_${new Date().toISOString().slice(0, 10)}.csv`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
   }
 
   function abrirCiente(id) {
@@ -7689,8 +7684,8 @@ window.addEventListener('hashchange', () => {
     const r = R.rows.find(x => String(x.id) === String(id)); if (!r) return;
     const obs = ($('#rpObs')?.value || '').trim().slice(0, 300);
     const patch = { status_adm: 'ciente', observacao_adm: obs || null, ciente_em: new Date().toISOString(), ciente_por: (S.me && (S.me.display_name || S.me.email)) || 'ADMINISTRATIVO' };
-    if (REAL && !r._exemplo) { const { error } = await S.sb.from('parecer_monitor').update(patch).eq('id', r.id); if (error) throw new Error(error.message); }
-    Object.assign(r, patch); closeModal(); toast(r._exemplo ? 'Ciente (EXEMPLO: não foi gravado).' : 'Marcado como ciente. O cartão foi para o histórico.'); render();
+    if (REAL) { const { error } = await S.sb.from('parecer_monitor').update(patch).eq('id', r.id); if (error) throw new Error(error.message); }
+    Object.assign(r, patch); closeModal(); toast('Marcado como ciente. O cartão foi para o histórico.'); render();
   }
 
   const reRender = (foco) => { render(); if (foco) { const n = document.querySelector(foco); if (n) { n.focus(); if (n.setSelectionRange && n.type === 'text') n.setSelectionRange(n.value.length, n.value.length); } } };
@@ -7712,15 +7707,15 @@ window.addEventListener('hashchange', () => {
   // Enter na senha
   document.addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target && ev.target.id === 'rpSenha') { ev.preventDefault(); EscAct.rpEntrar(); } });
 
-  // Menu: só ADMINISTRATIVO (sessão master). No modo real, o Radar é a tela principal (1º item).
+  // v4.35: Radar e Relatório de Pareceres só no perfil DIREÇÃO (saíram do ADMINISTRATIVO).
   const navOrig = navItems;
   navItems = function () {
     const items = navOrig();
-    if (!isMaster() || inDirecao()) return items;
+    if (!inDirecao()) return items;
     const now = Date.now();
-    const n = R.loaded && !R.exemplo ? R.rows.filter(r => r.status_adm !== 'ciente' && ['sem_atendimento', 'atendido_fora_prazo', 'vencendo'].includes(sitViva(r, now))).length : 0;
+    const n = R.loaded ? R.rows.filter(r => r.status_adm !== 'ciente' && ['sem_atendimento', 'atendido_fora_prazo', 'vencendo'].includes(sitViva(r, now))).length : 0;
     const extra = [['radar', '◉', 'Radar de Pareceres', n || undefined], ['relpareceres', '▤', 'Relatório de Pareceres']];
-    return REAL ? extra.concat(items) : [items[0]].concat(extra, items.slice(1));
+    return extra; // Direção: só estas duas telas
   };
   if (typeof NAV_SVG === 'object') {
     NAV_SVG.radar = '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12 19 5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>';
@@ -7728,6 +7723,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.34', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.35', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
