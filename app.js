@@ -512,7 +512,7 @@ async function boot() {
       await sbClient();
       S.sb.auth.onAuthStateChange((ev, sess) => {
         if (ev === 'PASSWORD_RECOVERY') { S.user = sess?.user || S.user; S.login = { ...S.login, step: 'nova_senha', recoveryReal: true }; S.me = null; route(); }
-        if (ev === 'SIGNED_OUT') location.reload();
+        if (ev === 'SIGNED_OUT' && !S._trocandoConta) location.reload();
       });
       const { data } = await S.sb.auth.getSession();
       S.user = data.session?.user || null;
@@ -1001,10 +1001,21 @@ async function openBruna() {
     const { data } = await S.sb.auth.getSession();
     S.user = data.session?.user || null;
     if (S.user) {
-      S.gate = 'app';
-      history.replaceState(null, '', location.pathname + location.search);
-      if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return showShell();
-      return resolveAccess();
+      // v4.38: sessão da conta da Direção não abre o ADMINISTRATIVO; sai só desta conta neste navegador e pede o login administrativo.
+      let kind = S.me?.kind;
+      if (!kind) { try { kind = (await rpc('my_access_state'))?.state; } catch (e) { kind = null; } }
+      if (kind === 'direcao') {
+        S._trocandoConta = true;
+        try { await S.sb.auth.signOut({ scope: 'local' }); } catch (e) { /* ignore */ }
+        S._trocandoConta = false;
+        S.user = null; S.me = null;
+        document.body.classList.remove('direcao-area', 'direcao-mode');
+      } else {
+        S.gate = 'app';
+        history.replaceState(null, '', location.pathname + location.search);
+        if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return showShell();
+        return resolveAccess();
+      }
     }
     // Sem sessão e sem credenciais no app: o formulário de staff é o único caminho seguro.
     S.login = { ...(S.login || {}), step: 'staff', error: null };
@@ -7732,6 +7743,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.37', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.38', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
