@@ -36,3 +36,15 @@
 /* v4.36: sem Hermes no perfil DIREÇÃO */
 body.direcao-area .hermes, body.direcao-area #hermes, body.direcao-area #hermesPostit, body.direcao-area .hermes-postit,
 body.direcao-area .hermes-postit-fab, body.direcao-area .hermes-3d { display: none !important; }
+
+/* v4.37: evolução de residente sem menção ao preceptor — vermelho com tarja roxa */
+.rp-tarja-res{background:repeating-linear-gradient(135deg,#6b2d8b 0 14px,#5a2478 14px 28px);color:#fff;font-weight:800;font-size:12px;letter-spacing:.04em;text-transform:uppercase;padding:6px 14px;text-align:center}
+.rp-residente_sem_preceptor{border:2px solid #6b2d8b}
+.rp-residente_sem_preceptor .rp-band{background:linear-gradient(90deg,#b42335,#d6455a)}
+.rp-h-res{background:linear-gradient(90deg,#b42335 0 55%,#6b2d8b 55% 100%)}
+.rp-kpi-res{border-top:4px solid #6b2d8b}.rp-kpi-res .kpi-n{color:#6b2d8b}
+.rp-res-linha{font-weight:700;color:#5a2478}
+.rp-res-prazo{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:800}
+.rp-res-prazo.ok{background:#e3f6ef;color:#0b6c54}.rp-res-prazo.bad{background:#fff1dc;color:#99590b}
+.tag.rp-purple{background:#efe3f6;color:#5a2478;box-shadow:inset 3px 0 #b42335}
+.rp-tbl tr.rp-tr-residente_sem_preceptor td:first-child{box-shadow:inset 4px 0 #6b2d8b}

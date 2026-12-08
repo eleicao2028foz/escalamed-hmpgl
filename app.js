@@ -7529,8 +7529,18 @@ window.addEventListener('hashchange', () => {
   const SIT = {
     sem_atendimento: ['Sem atendimento', 'red'], atendido_fora_prazo: ['Atendido fora do prazo', 'orange'],
     atendido_no_prazo: ['Atendido no prazo', 'green'], em_aberto: ['Em aberto (no prazo)', 'blue'], alta_antes: ['Saiu antes do prazo', 'gray'],
-    vencendo: ['Vencendo (< 2 h)', 'yellow'], nao_medica: ['Especialidade não médica (sem prazo)', 'gray']
+    vencendo: ['Vencendo (< 2 h)', 'yellow'], nao_medica: ['Especialidade não médica (sem prazo)', 'gray'],
+    residente_sem_preceptor: ['Evolução de residente sem preceptor', 'rp-purple']
   };
+  // v4.37: cartões do Radar = sem atendimento (vermelho), evolução de residente sem preceptor (vermelho com tarja roxa),
+  // atendido fora do prazo (laranja) e vencendo (amarelo)
+  const RP_CARTOES = ['sem_atendimento', 'residente_sem_preceptor', 'atendido_fora_prazo', 'vencendo'];
+  const dtCurto = v => { if (!v) return '—'; const d = new Date(v); if (isNaN(d)) return '—'; return d.toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
+  // prazo x evolução do residente (só informação): dentro / fora do prazo do contrato
+  function prazoResidente(r) {
+    if (!r.primeira_evolucao_em || !r.prazo_limite) return null;
+    return new Date(r.primeira_evolucao_em) <= new Date(r.prazo_limite) ? 'dentro' : 'fora';
+  }
   const PRI = { emergencia: 'Emergência', urgencia: 'Urgência', eletiva: 'Eletiva' };
   const TIPO = { especialista: 'Especialista', residente_com_preceptor: 'Residente c/ preceptor', residente_sem_preceptor: 'Residente SEM preceptor', outro: 'Outro' };
   const e = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -7577,8 +7587,10 @@ window.addEventListener('hashchange', () => {
 
   function cartao(r, s) {
     const esc_ = lista(r.especialistas_escalados);
-    const limTxt = s === 'vencendo' ? 'PRAZO VENCE EM' : (s === 'atendido_fora_prazo' ? 'PRAZO EXPIRADO EM' : 'PRAZO EXPIRADO EM');
+    const res = s === 'residente_sem_preceptor', pr = res ? prazoResidente(r) : null;
+    const limTxt = s === 'vencendo' ? 'PRAZO VENCE EM' : 'PRAZO EXPIRADO EM';
     return `<article class="rp-card rp-${s}">
+      ${res ? '<div class="rp-tarja-res">Evolução de residente sem preceptor</div>' : ''}
       <div class="rp-band"><span>${e(r.especialidade || '—')}</span><span class="rp-pri">${e(PRI[r.prioridade] || r.prioridade || '')}${r.prazo_horas != null ? ` · prazo ${e(horas(+r.prazo_horas))}` : ''}</span></div>
       <div class="rp-body">
         <h3 class="rp-nome">${e(r.paciente || '—')}</h3>
@@ -7587,7 +7599,7 @@ window.addEventListener('hashchange', () => {
           <dt>Solicitação de parecer de especialista em:</dt><dd>${e(dt(r.data_pedido))}</dd>
           <dt>Especialista escalado:</dt><dd>${esc_.length ? esc_.map(n => `<div>${e(n)}</div>`).join('') : '<span class="muted">não encontrado na escala</span>'}${r.houve_troca ? ' <span class="tag orange">houve troca</span>' : ''}</dd>
           ${s === 'atendido_fora_prazo' ? `<dt>Atendido em:</dt><dd>${e(dt(r.primeira_evolucao_em))} · ${e(horas(tempoResp(r)))} após o pedido${r.quem_atendeu ? `<div class="muted small">${e(r.quem_atendeu)} (${e(TIPO[r.tipo_atendente] || '')})</div>` : ''}</dd>` : ''}
-          ${s === 'sem_atendimento' && r.tipo_atendente === 'residente_sem_preceptor' ? `<dt>Observação:</dt><dd>Só evolução de residente sem menção ao preceptor</dd>` : ''}
+          ${res ? `<dt>Evolução de residente:</dt><dd class="rp-res-linha">Evolução de residente em ${e(dtCurto(r.primeira_evolucao_em))}, sem menção ao preceptor${r.quem_atendeu ? `<div class="muted small">Autor: ${e(r.quem_atendeu)}</div>` : ''}${pr ? `<div class="rp-res-prazo ${pr === 'dentro' ? 'ok' : 'bad'}">Evolução do residente ${pr === 'dentro' ? 'dentro' : 'fora'} do prazo${r.prazo_horas != null ? ` (${e(horas(+r.prazo_horas))})` : ''}</div>` : ''}</dd>` : ''}
         </dl>
         <div class="rp-lim">${limTxt} <b>${e(dt(r.prazo_limite))}</b></div>
         ${r.status_adm === 'ciente' ? `<div class="rp-ciente">Ciente em ${e(dt(r.ciente_em))}${r.ciente_por ? ` por ${e(r.ciente_por)}` : ''}${r.observacao_adm ? `: ${e(r.observacao_adm)}` : ''}</div>` : `<div class="rp-acts"><button class="btn small" data-act="rpCiente" data-id="${e(r.id)}">Ciente</button></div>`}
@@ -7602,7 +7614,7 @@ window.addEventListener('hashchange', () => {
     const semDados = !R.rows.length;
     const abertos = base.filter(x => x.r.status_adm !== 'ciente');
     const grp = k => abertos.filter(x => x.s === k).sort((a, b) => new Date(b.r.data_pedido) - new Date(a.r.data_pedido));
-    const sem = grp('sem_atendimento'), fora = grp('atendido_fora_prazo'), venc = grp('vencendo');
+    const sem = grp('sem_atendimento'), res = grp('residente_sem_preceptor'), fora = grp('atendido_fora_prazo'), venc = grp('vencendo');
     const hist = base.filter(x => x.r.status_adm === 'ciente').sort((a, b) => new Date(b.r.ciente_em || 0) - new Date(a.r.ciente_em || 0));
     const ult = R.rows.map(r => r.ultima_varredura).filter(Boolean).sort().pop();
     const col = (t, cls, arr, vazio) => `<section class="rp-col"><h2 class="rp-col-h rp-h-${cls}">${e(t)} <b>${arr.length}</b></h2>${arr.length ? arr.map(x => cartao(x.r, x.s)).join('') : `<p class="muted small rp-vazio">${e(vazio)}</p>`}</section>`;
@@ -7610,6 +7622,7 @@ window.addEventListener('hashchange', () => {
       `<button class="btn small" data-act="rpRecarregar">Atualizar</button><button class="btn small" data-act="nav" data-page="relpareceres">Relatório de Pareceres</button>`) + banner() + `
       <div class="kpis small rp-kpis">
         <div class="kpi bad"><div class="kpi-n">${sem.length}</div><div class="kpi-l">Sem atendimento</div></div>
+        <div class="kpi rp-kpi-res"><div class="kpi-n">${res.length}</div><div class="kpi-l">Evolução de residente sem preceptor</div></div>
         <div class="kpi warn"><div class="kpi-n">${fora.length}</div><div class="kpi-l">Atendido fora do prazo</div></div>
         <div class="kpi rp-kpi-y"><div class="kpi-n">${venc.length}</div><div class="kpi-l">Vencendo (&lt; 2 h)</div></div>
         <div class="kpi"><div class="kpi-n">${hist.length}</div><div class="kpi-l">Ciente (histórico)</div></div>
@@ -7617,7 +7630,7 @@ window.addEventListener('hashchange', () => {
       <div class="rp-filtros">${sel('rpFSetor', R.f.setor, uniq('setor'), 'Todos os setores')}${sel('rpFEsp', R.f.esp, uniq('especialidade'), 'Todas as especialidades')}
         <button class="btn small" data-act="rpHist">${R.hist ? 'Esconder histórico' : `Ver histórico (${hist.length})`}</button></div>
       ${semDados ? vazioMsg() : ''}
-      <div class="rp-grid" ${semDados ? 'hidden' : ''}>${col('Sem atendimento', 'r', sem, 'Nenhum parecer sem atendimento.')}${col('Atendido fora do prazo', 'o', fora, 'Nenhum atendimento fora do prazo.')}</div>
+      <div class="rp-grid${res.length ? ' rp-grid-3' : ''}" ${semDados ? 'hidden' : ''}>${col('Sem atendimento', 'r', sem, 'Nenhum parecer sem atendimento.')}${res.length ? col('Evolução de residente sem preceptor', 'res', res, '') : ''}${col('Atendido fora do prazo', 'o', fora, 'Nenhum atendimento fora do prazo.')}</div>
       ${venc.length ? `<div class="rp-venc">${col('Vencendo (menos de 2 h)', 'y', venc, '')}</div>` : ''}
       ${R.hist ? `<div class="card"><div class="card-head"><h2>Histórico (marcados como Ciente)</h2></div><div class="rp-hist">${hist.length ? hist.map(x => cartao(x.r, x.s)).join('') : '<p class="muted small">Nada no histórico.</p>'}</div></div>` : ''}`;
   };
@@ -7627,7 +7640,7 @@ window.addEventListener('hashchange', () => {
     ['setor', 'Setor/leito', r => [r.setor, r.leito].filter(Boolean).join(' · ')], ['solicitante', 'Solicitante', r => r.solicitante], ['especialidade', 'Especialidade', r => r.especialidade],
     ['prioridade', 'Prioridade', r => PRI[r.prioridade] || r.prioridade], ['prazo_horas', 'Prazo', r => r.prazo_horas != null ? horas(+r.prazo_horas) : 'sem prazo'],
     ['primeira_evolucao_em', 'Primeira evolução', r => dt(r.primeira_evolucao_em)], ['_tempo', 'Tempo de resposta', r => horas(tempoResp(r))],
-    ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : 'Em aberto'; }],
+    ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); if (s === 'residente_sem_preceptor') { const p = prazoResidente(r); return p ? `Evolução do residente ${p === 'dentro' ? 'dentro' : 'fora'} do prazo (sem aval de especialista)` : 'Sem aval de especialista'; } return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : 'Em aberto'; }],
     ['quem_atendeu', 'Quem atendeu (tipo)', r => r.quem_atendeu ? `${r.quem_atendeu}${r.tipo_atendente ? ` (${TIPO[r.tipo_atendente] || r.tipo_atendente})` : ''}` : '—'],
     ['especialistas_escalados', 'Especialista(s) da escala', r => lista(r.especialistas_escalados).join('; ') || '—'],
     ['atendente_era_escalado', 'Era o escalado', r => r.atendente_era_escalado == null ? '—' : r.atendente_era_escalado ? 'Sim' : 'Não'],
@@ -7715,7 +7728,7 @@ window.addEventListener('hashchange', () => {
     const items = navOrig();
     if (!inDirecao()) return items;
     const now = Date.now();
-    const n = R.loaded ? R.rows.filter(r => r.status_adm !== 'ciente' && ['sem_atendimento', 'atendido_fora_prazo', 'vencendo'].includes(sitViva(r, now))).length : 0;
+    const n = R.loaded ? R.rows.filter(r => r.status_adm !== 'ciente' && RP_CARTOES.includes(sitViva(r, now))).length : 0;
     const extra = [['radar', '◉', 'Radar de Pareceres', n || undefined], ['relpareceres', '▤', 'Relatório de Pareceres']];
     return extra; // Direção: só estas duas telas
   };
@@ -7725,6 +7738,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.36', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.37', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
