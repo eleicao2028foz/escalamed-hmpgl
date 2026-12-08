@@ -107,6 +107,8 @@ const isEscalista = () => S.me?.kind === 'escalista' || S.me?.kind === 'master';
 // v4.31: Contratos e Relatório do mês voltam à área administrativa (tinham ido para a Direção na v4.25); o botão e os títulos “BRUNA” passam a “ADMINISTRATIVO”.
 // v4.32: plantão com troca aplicada ganha o selo “troca” ao lado do nome no Ver escala e na impressão (PDF), com tooltip de quem saiu.
 // v4.32: Trocas do WhatsApp — Revisar (volta para Prontas; se já aplicada, a escala não é desfeita) e Problema (aba nova).
+// v4.33: regra do Vinicyus (08/12/2026) — visitas da Ortopedia e da Cirurgia Geral sempre 07:00–10:00 (prévia da importação; o banco garante com o gatilho shifts_zz_regra_visita_7_10).
+// v4.33: aviso “Não deu para aplicar esta troca” — “Quem está nesse horário” passa a listar só a escala citada na mensagem (ex.: Visita Ortopedia), não o setor inteiro.
 // v4.29: depois de publicada, ela pode editar no próprio Ver escala (Editar → Salvar alterações / Cancelar).
 // Produção: MASTER (e qualquer escalista) fora da Direção. Demonstração: login da Bruna (escalista). O MASTER da demo continua com a montagem manual.
 function brunaSobeEVe() { return !inDirecao() && isEscalista() && (REAL || S.me?.kind === 'escalista'); }
@@ -1663,7 +1665,31 @@ A.cancelSwap = async id => {
 const WA_HM = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
 const waHm = t => WA_HM.format(ms(t));
 const waFaixa = s => waHm(s.starts_at) + '–' + waHm(s.ends_at);
-const waShiftTxt = s => `${secName(s.sector_id)}${s.local ? ' · ' + s.local : ''}, ${fmtDs(s.starts_at)} ${waFaixa(s)}`;
+// v4.33: mostra também a escala (ex.: ORTOPEDIA · Pronto-Socorro) quando o setor tem mais de uma escala.
+const waEscalaTxt = s => { const e = s && s.escala_id ? escEscalaName(s.escala_id) : ''; return e && normTxt(e) !== normTxt(secName(s.sector_id)) ? e : ''; };
+const waShiftTxt = s => `${secName(s.sector_id)}${waEscalaTxt(s) ? ' · ' + waEscalaTxt(s) : ''}${s.local ? ' · ' + s.local : ''}, ${fmtDs(s.starts_at)} ${waFaixa(s)}`;
+// v4.33: quando a mensagem cita uma escala específica do setor (ex.: “Visita Ortopedia”), a lista “Quem está nesse horário”
+// fica só com essa escala, em vez de todo o setor (antes aparecia o Pronto-Socorro da Ortopedia como se fosse Visita).
+function waEscalasDaMensagem(w) {
+  const txt = ' ' + normTxt([w.setor_texto, w.especialidade].filter(Boolean).join(' ')).replace(/[^a-z0-9]+/g, ' ') + ' ';
+  const escalas = S.data.escalas || [];
+  const setores = [...new Set(escalas.map(e => e.sector_id))].filter(sid => normTxt(secName(sid)).split(/[^a-z0-9]+/).some(t => t.length > 3 && txt.includes(' ' + t + ' ')));
+  const ids = new Set();
+  setores.forEach(sid => {
+    const doSetor = escalas.filter(e => e.sector_id === sid);
+    if (doSetor.length < 2) return;
+    const citadas = doSetor.filter(e => { const n = normTxt(e.name).replace(/[^a-z0-9]+/g, ' ').trim(); return n && txt.includes(' ' + n + ' '); });
+    // “PS” = Pronto-Socorro; “CC1”/“CC2” = Centro Cirúrgico 01/02
+    doSetor.forEach(e => {
+      const n = normTxt(e.name).replace(/[^a-z0-9]+/g, ' ').trim();
+      if (/^pronto socorro$/.test(n) && /\bps\b/.test(txt)) citadas.push(e);
+      const cc = n.match(/^centro cirurgico 0?(\d)$/);
+      if (cc && new RegExp('\\bcc ?0?' + cc[1] + '\\b').test(txt)) citadas.push(e);
+    });
+    [...new Set(citadas)].forEach(e => ids.add(e.id));
+  });
+  return ids;
+}
 function waFindShift(w) {
   const a = ms(w.starts_at), b = ms(w.ends_at);
   const mine = (S.data.shifts || []).filter(x => x.doctor_id === w.sai_doctor_id && x.status === 'active');
@@ -1686,7 +1712,8 @@ async function waDiagnose(w) {
   const mineDay = all.filter(x => x.doctor_id === w.sai_doctor_id && janela(x)).sort((x, y) => ms(x.starts_at) - ms(y.starts_at));
   const entraJa = all.filter(x => x.doctor_id === w.entra_doctor_id && sobrepoe(x));
   const setN = normTxt(w.setor_texto);
-  const quem = all.filter(x => sobrepoe(x) && x.doctor_id !== w.sai_doctor_id && setN && normTxt(secName(x.sector_id)).split(/[^a-z0-9]+/).some(t => t.length > 3 && setN.includes(t))).sort((x, y) => ms(x.starts_at) - ms(y.starts_at));
+  const escMsg = waEscalasDaMensagem(w);
+  const quem = all.filter(x => sobrepoe(x) && x.doctor_id !== w.sai_doctor_id && (escMsg.size ? escMsg.has(x.escala_id) : (setN && normTxt(secName(x.sector_id)).split(/[^a-z0-9]+/).some(t => t.length > 3 && setN.includes(t))))).sort((x, y) => ms(x.starts_at) - ms(y.starts_at));
   const fmtL = x => `${docName(x.doctor_id)} — ${waShiftTxt(x)}`;
   if (entraJa.length) {
     out.motivo = `${entra} já está na escala nesse horário. Provavelmente esta troca já foi feita na própria escala de ${mes}.`;
@@ -1700,7 +1727,7 @@ async function waDiagnose(w) {
     out.linhas.push({ t: `${sai} na escala de ${mes}, nessa janela:`, itens: mineDay.slice(0, 6).map(waShiftTxt) });
     out.resumo = `${sai} não tem plantão ${faixa} em ${dia}; tem: ${mineDay.slice(0, 3).map(x => fmtDs(x.starts_at) + ' ' + waFaixa(x)).join(', ')}`;
   }
-  if (quem.length && !entraJa.length) out.linhas.push({ t: `Quem está nesse horário em ${w.setor_texto || 'setor da mensagem'}:`, itens: quem.slice(0, 6).map(fmtL) });
+  if (quem.length && !entraJa.length) out.linhas.push({ t: `Quem está nesse horário em ${escMsg.size ? [...escMsg].map(id => { const e = (S.data.escalas || []).find(x => x.id === id); return e ? `${secName(e.sector_id)} · ${e.name}` : ''; }).filter(Boolean).join(', ') : (w.setor_texto || 'setor da mensagem')}:`, itens: quem.slice(0, 6).map(fmtL) });
   return out;
 }
 function waShowDiag(w, d) {
@@ -2514,7 +2541,32 @@ function escParseSvo(det, ym) {
   });
   return items;
 }
+// v4.33 — regra do Vinicyus (08/12/2026): as visitas da Ortopedia e da Cirurgia Geral são sempre das 07:00 às 10:00.
+// Na importação, a coluna “MANHÃ” (Ortopedia – Visita) virava 07:00–13:00 e “MANHÃ/TARDE” (Cirurgia Geral – Visita) 07:00–19:00.
+// O banco também aplica a regra (gatilho shifts_zz_regra_visita_7_10); aqui ela vale já na prévia da importação.
+const VISITA_7_10_ESCALAS = new Set(['598002ec-3604-5b81-9787-36ec999fa574', 'ea5382ae-eac8-55d9-9950-1ca2c0d1bd26']);
+function escEhVisita7a10(setorNome, escalaNome, sheetName) {
+  const blob = escNormName([setorNome, escalaNome, sheetName].filter(Boolean).join(' '));
+  if (!/\bvisita\b/.test(blob)) return false;
+  if (/ortopedia/.test(blob)) return true;
+  return /cirurgia geral/.test(blob) && !/pediatrica|plastica|toracica|vascular/.test(blob);
+}
+function escAplicarRegraVisita7a10(det, items, ym) {
+  const setorNome = det?.setor?.name || '';
+  if (!escEhVisita7a10(setorNome, '', det?.sheetName)) return items;
+  items.forEach(it => {
+    if (!it.starts_at || fmtH(it.starts_at) !== '07:00') return; // só mexe no que começa às 07:00
+    const rng = escRange(ymOfItem(it, ym), it.day, '07:00', '10:00');
+    it.starts_at = rng.starts_at; it.ends_at = rng.ends_at;
+    if (it.turno) it.turno = { ...it.turno, start: '07:00', end: '10:00', key: '07:00-10:00' + (it.turno.local || '') };
+  });
+  return items;
+}
+function ymOfItem(it, ym) { return (it.starts_at && typeof monthOf === 'function' && monthOf(it.starts_at)) || ym; }
 function escParseSheet(det, ym) {
+  return escAplicarRegraVisita7a10(det, escParseSheetBase(det, ym), ym);
+}
+function escParseSheetBase(det, ym) {
   if (det.kind === 'list') return escParseList(det, ym);
   if (det.kind === 'days_as_rows') return escParseDaysAsRows(det, ym);
   if (det.kind === 'days_as_cols') return escParseDaysAsCols(det, ym);
@@ -4650,6 +4702,7 @@ function escParseModeloPadrao(wb) {
       });
     });
   }
+  escAplicarRegraVisita7a10({ setor, sheetName: [setorNome, locOk].filter(Boolean).join(' ') }, items, ym); // v4.33: visitas Ortopedia/Cirurgia Geral 07:00–10:00
   const groups = escGroupPreview(items);
   groups.forEach(g => { g.sheetName = name; g.det = { kind: 'modelo_padrao', conf: 1, sheetName: name, setor }; });
   return { groups, fileName: 'Modelo padrão', modeloPadrao: true };
@@ -7448,6 +7501,6 @@ window.addEventListener('hashchange', () => {
   S.gate = g;
   route();
 });
-window.EscalaMed = { S, A, version: '4.32', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
+window.EscalaMed = { S, A, version: '4.33', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null };
 boot();
 })();
