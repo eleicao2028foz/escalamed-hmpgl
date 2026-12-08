@@ -563,6 +563,8 @@ function route() {
   if (S.login?.step === 'nova_senha' || S.login?.recoveryReal) { hideShell(); document.body.classList.remove('portal-mode'); renderLogin(); return; }
   if (k === 'pending' || k === 'rejected' || k === 'none') { hideShell(); document.body.classList.remove('portal-mode'); renderLogin(); return; }
   const gate = S.gate || portalGate();
+  // v4.36: o Hermes não aparece em nenhuma tela da Direção (login da Direção, Radar, Relatório, menu).
+  document.body.classList.toggle('direcao-area', gate === 'direcao' || gate === 'direcao-login');
   if ((gate === 'direcao' || gate === 'direcao-login') && REAL && S.user && !S.me && !S._resolvingDirecao) { S.gate = 'direcao'; S._resolvingDirecao = true; return resolveAccess().finally(() => { S._resolvingDirecao = false; }); }
   if (gate === 'portal') { hideShell(); return renderPortal(); }
   if (gate === 'bruna-login') { hideShell(); return renderStaffLogin('bruna'); }
@@ -7723,6 +7725,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.35', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.36', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();

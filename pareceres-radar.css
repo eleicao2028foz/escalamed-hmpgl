@@ -32,3 +32,7 @@
 .rp-tbl tr.rp-tr-sem_atendimento td:first-child{box-shadow:inset 4px 0 #b42335}.rp-tbl tr.rp-tr-atendido_fora_prazo td:first-child{box-shadow:inset 4px 0 #d9700b}.rp-tbl tr.rp-tr-vencendo td:first-child{box-shadow:inset 4px 0 #d9a400}
 .tag.yellow{background:#fff7d6;color:#6b5200}
 .rp-vazio-geral{text-align:center;padding:28px 16px}
+
+/* v4.36: sem Hermes no perfil DIREÇÃO */
+body.direcao-area .hermes, body.direcao-area #hermes, body.direcao-area #hermesPostit, body.direcao-area .hermes-postit,
+body.direcao-area .hermes-postit-fab, body.direcao-area .hermes-3d { display: none !important; }
