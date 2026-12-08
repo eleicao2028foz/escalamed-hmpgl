@@ -48,3 +48,4 @@ body.direcao-area .hermes-postit-fab, body.direcao-area .hermes-3d { display: no
 .rp-res-prazo.ok{background:#e3f6ef;color:#0b6c54}.rp-res-prazo.bad{background:#fff1dc;color:#99590b}
 .tag.rp-purple{background:#efe3f6;color:#5a2478;box-shadow:inset 3px 0 #b42335}
 .rp-tbl tr.rp-tr-residente_sem_preceptor td:first-child{box-shadow:inset 4px 0 #6b2d8b}
+body.direcao-area #hermesPostitCard, body.direcao-area #hermesPostitFab, body.direcao-area #hermesAvisosBar, body.direcao-area #hermesRow { display: none !important; }

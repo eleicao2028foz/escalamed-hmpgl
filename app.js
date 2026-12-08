@@ -581,7 +581,7 @@ function route() {
     showShell(); return;
   }
   // v4.37: a conta da Direção nunca entra no ADMINISTRATIVO; vai sempre para a área da Direção
-  if (k === 'direcao') { S.gate = 'direcao'; if (!['radar', 'relpareceres'].includes(S.page)) S.page = 'radar'; if ((location.hash || '').replace(/^#/, '') !== 'direcao') history.replaceState(null, '', location.pathname + location.search + '#direcao'); showShell(); return; }
+  if (k === 'direcao') { S.gate = 'direcao'; document.body.classList.add('direcao-area'); if (!['radar', 'relpareceres'].includes(S.page)) S.page = 'radar'; if ((location.hash || '').replace(/^#/, '') !== 'direcao') history.replaceState(null, '', location.pathname + location.search + '#direcao'); showShell(); return; }
   if (k === 'master' || k === 'doctor' || k === 'escalista') { S.f.month = S.f.month || monthDefaultFor(k); S.page = S.page || (k === 'master' ? 'painel' : k === 'escalista' ? 'montar' : 'troca'); showShell(); return; }
   hideShell();
   renderPortal();
