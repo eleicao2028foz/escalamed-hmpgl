@@ -7594,6 +7594,28 @@ window.addEventListener('hashchange', () => {
   const sel = (act, val, opts, todos) => `<select data-act="${act}" class="rp-sel"><option value="">${e(todos)}</option>${opts.map(o => `<option value="${e(o)}" ${o === val ? 'selected' : ''}>${e(o)}</option>`).join('')}</select>`;
   const uniq = k => [...new Set(R.rows.map(r => r[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
 
+  // v4.39 (pedido do Vinicyus 09/12/2026): linha discreta de contexto do paciente no cartão.
+  // "Internado desde 28/11/2026 · 5 evoluções de Ortopedia antes do pedido (última 07/12 14:20)".
+  // Só mostra a parte que existe; sem nenhum dado, não mostra a linha. Não muda a situação do parecer.
+  const dtDia = v => { if (!v) return ''; const d = new Date(v); if (isNaN(d)) return ''; return d.toLocaleDateString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }); };
+  const dtDiaHoraCurto = v => { if (!v) return ''; const d = new Date(v); if (isNaN(d)) return ''; return d.toLocaleString('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).replace(',', ''); };
+  function contextoEvol(r) {
+    const n = r.evolucoes_esp_antes == null || r.evolucoes_esp_antes === '' ? null : Number(r.evolucoes_esp_antes);
+    const esp = (r.especialidade || '').trim() || 'especialidade';
+    const ult = dtDiaHoraCurto(r.ultima_evolucao_esp_antes);
+    if (n != null && !isNaN(n)) {
+      if (n === 0) return `nenhuma evolução de ${esp} antes do pedido`;
+      return `${n} ${n === 1 ? 'evolução' : 'evoluções'} de ${esp} antes do pedido${ult ? ` (última ${ult})` : ''}`;
+    }
+    if (ult) return `última evolução de ${esp} antes do pedido: ${ult}`;
+    return '';
+  }
+  function contextoPaciente(r) {
+    const p = [];
+    const int = dtDia(r.internado_em); if (int) p.push(`Internado desde ${int}`);
+    const ev = contextoEvol(r); if (ev) p.push(ev);
+    return p.join(' · ');
+  }
   function cartao(r, s) {
     const esc_ = lista(r.especialistas_escalados);
     const res = s === 'residente_sem_preceptor', pr = res ? prazoResidente(r) : null;
@@ -7606,6 +7628,9 @@ window.addEventListener('hashchange', () => {
         <div class="rp-loc">${e(r.setor || '')}${r.leito ? ` · leito ${e(r.leito)}` : ''}${r.atendimento ? ` · atend. ${e(r.atendimento)}` : ''}</div>
         <dl class="rp-dl">
           <dt>Solicitação de parecer de especialista em:</dt><dd>${e(dt(r.data_pedido))}</dd>
+        </dl>
+        ${contextoPaciente(r) ? `<div class="rp-contexto">${e(contextoPaciente(r))}</div>` : ''}
+        <dl class="rp-dl">
           <dt>Especialista escalado:</dt><dd>${esc_.length ? esc_.map(n => `<div>${e(n)}</div>`).join('') : '<span class="muted">não encontrado na escala</span>'}${r.houve_troca ? ' <span class="tag orange">houve troca</span>' : ''}</dd>
           ${s === 'atendido_fora_prazo' ? `<dt>Atendido em:</dt><dd>${e(dt(r.primeira_evolucao_em))} · ${e(horas(tempoResp(r)))} após o pedido${r.quem_atendeu ? `<div class="muted small">${e(r.quem_atendeu)} (${e(TIPO[r.tipo_atendente] || '')})</div>` : ''}</dd>` : ''}
           ${res ? `<dt>Evolução de residente:</dt><dd class="rp-res-linha">Evolução de residente em ${e(dtCurto(r.primeira_evolucao_em))}, sem menção ao preceptor${r.quem_atendeu ? `<div class="muted small">Autor: ${e(r.quem_atendeu)}</div>` : ''}${pr ? `<div class="rp-res-prazo ${pr === 'dentro' ? 'ok' : 'bad'}">Evolução do residente ${pr === 'dentro' ? 'dentro' : 'fora'} do prazo${r.prazo_horas != null ? ` (${e(horas(+r.prazo_horas))})` : ''}</div>` : ''}</dd>` : ''}
@@ -7646,6 +7671,7 @@ window.addEventListener('hashchange', () => {
   const COLS = [
     ['data_pedido', 'Data/hora pedido', r => dt(r.data_pedido)], ['paciente', 'Paciente', r => r.paciente], ['atendimento', 'Atendimento', r => r.atendimento],
     ['setor', 'Setor/leito', r => [r.setor, r.leito].filter(Boolean).join(' · ')], ['solicitante', 'Solicitante', r => r.solicitante], ['especialidade', 'Especialidade', r => r.especialidade],
+    ['internado_em', 'Internado desde', r => dtDia(r.internado_em) || '—'], ['evolucoes_esp_antes', 'Evol. da especialidade antes do pedido', r => contextoEvol(r) || '—'],
     ['prioridade', 'Prioridade', r => PRI[r.prioridade] || r.prioridade], ['prazo_horas', 'Prazo', r => r.prazo_horas != null ? horas(+r.prazo_horas) : 'sem prazo'],
     ['primeira_evolucao_em', 'Primeira evolução', r => dt(r.primeira_evolucao_em)], ['_tempo', 'Tempo de resposta', r => horas(tempoResp(r))],
     ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); if (s === 'atendido_tasy_autor_nao_verificado') { if (!r.primeira_evolucao_em || !r.prazo_limite) return 'Desconhecido (Tasy respondido, sem data da resposta)'; return new Date(r.primeira_evolucao_em) <= new Date(r.prazo_limite) ? 'Sim' : 'Não'; }
@@ -7656,7 +7682,7 @@ window.addEventListener('hashchange', () => {
     ['houve_troca', 'Houve troca', r => r.houve_troca ? 'Sim' : 'Não'], ['empresa_contrato', 'Empresa', r => r.empresa_contrato],
     ['_sit', 'Situação', r => (SIT[sitViva(r)] || [sitViva(r)])[0]], ['observacao', 'Observação', r => [r.observacao, r.observacao_adm ? `ADM: ${r.observacao_adm}` : ''].filter(Boolean).join(' · ')]
   ];
-  const sortVal = (r, k) => k === '_tempo' ? (tempoResp(r) ?? 1e9) : k === '_sit' || k === '_dentro' ? sitViva(r) : k === 'data_pedido' || k === 'primeira_evolucao_em' ? (r[k] ? new Date(r[k]).getTime() : 0) : k === 'prazo_horas' ? (r[k] == null ? 1e9 : +r[k]) : String(Array.isArray(r[k]) ? r[k].join(';') : (r[k] ?? '')).toLowerCase();
+  const sortVal = (r, k) => k === '_tempo' ? (tempoResp(r) ?? 1e9) : k === '_sit' || k === '_dentro' ? sitViva(r) : k === 'data_pedido' || k === 'primeira_evolucao_em' || k === 'internado_em' ? (r[k] ? new Date(r[k]).getTime() : 0) : k === 'evolucoes_esp_antes' ? (r[k] == null ? -1 : +r[k]) : k === 'prazo_horas' ? (r[k] == null ? 1e9 : +r[k]) : String(Array.isArray(r[k]) ? r[k].join(';') : (r[k] ?? '')).toLowerCase();
   function relFiltrados() {
     const f = R.rel, q = f.q.trim().toLowerCase();
     const de = f.de ? new Date(f.de + 'T00:00:00-03:00').getTime() : null, ate = f.ate ? new Date(f.ate + 'T23:59:59-03:00').getTime() : null;
@@ -7743,6 +7769,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.38', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.39', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();

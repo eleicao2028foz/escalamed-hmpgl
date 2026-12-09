@@ -50,3 +50,6 @@ body.direcao-area .hermes-postit-fab, body.direcao-area .hermes-3d { display: no
 .rp-tbl tr.rp-tr-residente_sem_preceptor td:first-child{box-shadow:inset 4px 0 #6b2d8b}
 body.direcao-area #hermesPostitCard, body.direcao-area #hermesPostitFab, body.direcao-area #hermesAvisosBar, body.direcao-area #hermesRow { display: none !important; }
 .tag.teal{background:#dcf3f1;color:#0f5f5a}
+
+/* v4.39: linha discreta de contexto do paciente (internação e evoluções da especialidade antes do pedido) */
+.rp-contexto{font-size:11.5px;color:var(--sub,#64748b);font-style:italic;margin:-2px 0 4px}
