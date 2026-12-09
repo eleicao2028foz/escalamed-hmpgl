@@ -1,3 +1,11 @@
+## Trocas: botão "Aplicar com anotação" (v4.45, 09/12/2026)
+
+- Nas abas Prontas para aplicar, A revisar e Problemas, cada troca ganha o botão **Aplicar com anotação**, ao lado de Aplicar (mesmo perfil: MASTER).
+- Abre uma janela com o campo **Anotação (obrigatória)**, já preenchido com o motivo da última falha ("Não aplicada em …"), e os botões Confirmar e Cancelar. Campo vazio é recusado.
+- Confirmar chama a RPC nova `apply_whatsapp_swap_forcado(id, anotacao)` (security definer, só MASTER). Aplica só aquela troca: com sobreposição de quem entra (o trecho aplicado fica com status `conflito`, a "duplicidade na escala" que o sistema já usa, porque a regra `shifts_no_overlap` do banco não aceita exceção por sessão); sem plantão de quem sai (cria o plantão de quem entra no setor da troca, no horário dela); ambíguo (usa o plantão mais compatível com o setor da troca). A anotação, com quem aplicou e quando, fica na observação da troca e no `source_text` do plantão, e aparece em destaque verde no card em Aplicadas.
+- O Aplicar normal não mudou e continua bloqueando a sobreposição.
+- Banco: `supabase/migrations/20261209_v445_aplicar_com_anotacao.sql` e `..._DESFAZER.sql`.
+
 ## Trocas: falha no Aplicar mantém a troca em Prontas (v4.44, 09/12/2026)
 
 - Quando o Aplicar falha (sobreposição, sem plantão, ambíguo, sem horário ou erro), a troca continua em "Prontas para aplicar". O motivo aparece numa janela e em destaque amarelo no status da linha ("Não aplicada: …"). Só o botão "Problema" leva a troca para Problemas.
