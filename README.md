@@ -1,3 +1,8 @@
+## Trocas: falha no Aplicar mantém a troca em Prontas (v4.44, 09/12/2026)
+
+- Quando o Aplicar falha (sobreposição, sem plantão, ambíguo, sem horário ou erro), a troca continua em "Prontas para aplicar". O motivo aparece numa janela e em destaque amarelo no status da linha ("Não aplicada: …"). Só o botão "Problema" leva a troca para Problemas.
+- Aplicada e já refletida continuam indo para Aplicadas (já refletida sem mexer na escala).
+
 ## Trocas do WhatsApp: tela não quebra mais e o Aplicar tira a troca de Prontas (v4.43, 09/12/2026)
 
 - Tela Trocas: se os dados ainda não foram carregados (S.data nulo), a tela mostra "Carregando" e carrega os dados, em vez de "Erro ao montar a tela: Cannot read properties of null (reading 'whatsapp')". Itens nulos na lista são ignorados.

@@ -1352,6 +1352,14 @@ function printTrocasReport() {
   window.addEventListener('afterprint', done, { once: true });
   setTimeout(() => window.print(), 50);
 }
+// v4.44: motivo da última tentativa de Aplicar em destaque no status, quando a troca continua em Prontas/A revisar.
+function waNaoAplicadaHtml(w) {
+  if (!w || !['importada', 'a_revisar'].includes(w.status)) return '';
+  const partes = String(w.observacao || '').split(' · ').map(x => x.trim()).filter(x => /^Não aplicada em/i.test(x));
+  if (!partes.length) return '';
+  const ult = partes[partes.length - 1].replace(/^Não aplicada em\s*\d{2}\/\d{2}\/\d{4}\s*:\s*/i, '');
+  return `<div class="wa-nao-aplicada"><b>Não aplicada:</b> ${esc(ult)}</div>`;
+}
 PAGES.whatsapp = () => {
   if (!S.data) return header('Trocas do WhatsApp', 'Carregando as trocas…') + '<div class="empty">Carregando os dados do sistema…</div>';
   const W = waList(), t = S.tabs.wa || 'todas';
@@ -1368,7 +1376,7 @@ PAGES.whatsapp = () => {
     tabs('wa', [['todas', 'Todas', base.filter(w => w.status !== 'problema').length], ['importada', 'Prontas para aplicar', base.filter(w => w.status === 'importada').length], ['a_revisar', 'A revisar', base.filter(w => w.status === 'a_revisar').length], ['aplicada', 'Aplicadas', base.filter(w => w.status === 'aplicada').length], ['descartada', 'Descartadas', base.filter(w => w.status === 'descartada').length], ['problema', 'Problemas', base.filter(w => w.status === 'problema').length]]) +
     `<div class="table-wrap"><table class="tbl"><thead><tr><th>Plantão</th><th>Setor (mensagem)</th><th>Sai</th><th>Entra</th><th>Status</th><th></th></tr></thead><tbody>${list.map(w => `<tr><td>${esc(waPlantaoData(w))}<div class="muted small">${esc(w.horario || '')}</div></td><td>${esc(w.setor_texto || '')}<div class="muted small">${esc(w.especialidade || '')}</div></td>
      <td>${esc(w.sai_texto)}<div class="small">${w.sai_doctor_id ? '→ ' + esc(docName(w.sai_doctor_id)) + ' ' + cf(w.match_sai || 'alta') : tag('não identificado', 'red')}</div></td><td>${esc(w.entra_texto)}<div class="small">${w.entra_doctor_id ? '→ ' + esc(docName(w.entra_doctor_id)) + ' ' + cf(w.match_entra || 'alta') : (String(w.entra_texto || '').trim() ? tag('novo: será criado no cadastro ao aplicar', 'orange') : tag('não identificado', 'red'))}</div></td>
-     <td>${tag(...(WA_ST_TAG[w.status] || [w.status || '—', 'gray']))}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
+     <td>${tag(...(WA_ST_TAG[w.status] || [w.status || '—', 'gray']))}${waNaoAplicadaHtml(w)}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
      <td class="nowrap"><div class="wa-acoes"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? `<button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && (w.entra_doctor_id || String(w.entra_texto || '').trim()) ? '' : 'disabled'}>Aplicar</button>` : ''}${w.status !== 'importada' ? `<button class="btn small" data-act="waRevisar" data-id="${w.id}" title="${w.status === 'aplicada' ? 'Volta para Prontas. A escala aplicada não é desfeita.' : 'Volta para Prontas para aplicar'}">Revisar</button>` : ''}${w.status !== 'problema' ? `<button class="btn small danger" data-act="waProblema" data-id="${w.id}" title="Move para a aba Problemas, para as que não têm como consertar">Problema</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
     <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai na escala carregada: inteiro, só o trecho trocado (o plantão é partido: meio plantão ou algumas horas) ou vários blocos seguidos; fim menor que o início vale como dia seguinte. Quem entra sem cadastro ou sem habilitação no setor é incluído; só a sobreposição de horário bloqueia. Revisar devolve a troca para Prontas; se ela já estiver aplicada, a escala não é desfeita.</p>`;
 };
@@ -1853,17 +1861,17 @@ async function waResultadoAplicar(w, id, codigo, diag, erro) {
     audit('WHATSAPP_REFLECTED', 'Troca já refletida na escala marcada como aplicada (escala não alterada)');
     return done('Esta troca já estava refletida na escala (quem entra já está no plantão). Foi para Aplicadas; a escala não foi alterada.');
   }
-  const nota = [velha, 'Não aplicada em ' + quando + ': ' + motivo, 'movida para Problemas em ' + waQuando()].filter(Boolean).join(' · ');
+  // v4.44 (09/12/2026): falha no Aplicar NÃO tira a troca de Prontas. Só grava o motivo na observação; vai para Problemas apenas pelo botão "Problema".
+  const nota = [velha, 'Não aplicada em ' + quando + ': ' + motivo].filter(Boolean).join(' · ');
   let falhaStatus = '';
-  try { await waPatchStatus(id, 'problema', { observacao: nota }); }
+  try { await waPatchStatus(id, w.status === 'a_revisar' ? 'a_revisar' : 'importada', { observacao: nota }); }
   catch (e) { falhaStatus = e.message || String(e); }
-  if (!falhaStatus) audit('WHATSAPP_PROBLEM', 'Aplicar não aplicou (' + codigo + '): troca movida para Problemas');
   await done();
   const titulo = codigo === 'sobreposicao' ? 'Troca não aplicada: sobreposição de horário' : 'Troca não aplicada';
   modal(titulo, '<p class="hint"><b>' + esc(waPerson(w, 'sai')) + ' → ' + esc(waPerson(w, 'entra')) + '</b> · ' + esc(waPlantaoData(w)) + ' ' + esc(w.horario || '') + ' · ' + esc(w.setor_texto || '') + '</p>'
     + '<div class="wa-aviso"><b>Motivo:</b> ' + esc((d && d.motivo) || motivo) + (erro && d && d.motivo ? ' (' + esc(erro) + ')' : '') + '</div>'
     + ((d && d.linhas) || []).map(l => '<p class="desc"><b>' + esc(l.t) + '</b></p><ul>' + (l.itens || []).map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('')
-    + '<p class="hint">' + (falhaStatus ? 'Nada foi alterado na escala, e não consegui mover a troca para Problemas: ' + esc(falhaStatus) : 'Nada foi alterado na escala. A troca saiu de Prontas e foi para a aba <b>Problemas</b>, com este motivo na observação.') + '</p>'
+    + '<p class="hint">' + (falhaStatus ? 'Nada foi alterado na escala, e não consegui gravar o motivo na troca: ' + esc(falhaStatus) : 'Nada foi alterado na escala. A troca continua em <b>Prontas para aplicar</b>, com este motivo no status. Se quiser tirá-la da fila, use o botão <b>Problema</b>.') + '</p>'
     + '<div class="form-actions"><button type="button" class="btn" data-act="closeModal">Fechar</button><button type="button" class="btn primary" data-act="waFix" data-id="' + esc(w.id) + '">Editar esta troca</button></div>', { wide: true });
 }
 A.waApply = async id => {
@@ -7886,6 +7894,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.43', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.44', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
