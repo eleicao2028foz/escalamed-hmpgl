@@ -1,3 +1,11 @@
+## Trocas: virada de dia, troca parcial, médico novo e só a sobreposição bloqueia (v4.41, 09/12/2026)
+- **Fim menor que o início** (ex.: 19:00–07:00) vale como dia seguinte, no Editar, no aplicar do app e na função do banco; início = fim = 24 h.
+- **Troca parcial:** meio plantão ou só algumas horas (ex.: plantão 07–19, troca 07–13 ou 10–14). Ao aplicar, o plantão é **partido**: o trecho trocado vai para quem entra e o resto continua com o titular (o titular original fica nos dois pedaços). Troca que cobre **vários blocos seguidos** (07–13 + 13–19, ou 19:00–23:59 + 00:00–07:00) vale para todos os blocos.
+- **Quem entra sem cadastro ou sem habilitação no setor** não bloqueia: a habilitação é incluída ao aplicar; se o nome não existir na tabela de médicos, o cadastro é criado com o nome da troca (origem 'cadastro', sem CRM/matrícula, observação pedindo para confirmar).
+- **Única trava: sobreposição.** Se quem entra já tem plantão (qualquer setor/tipo) dentro do horário trocado, a troca não é aplicada e a tela mostra a mensagem com os plantões que se sobrepõem. Nada é gravado nesses casos.
+- Banco (`supabase/migrations/20261209_v441_trocas_parciais.sql`, desfazer em `..._DESFAZER.sql`): `apply_whatsapp_swap` nova (retorna aplicada | sem_plantao | ja_refletida | sobreposicao | ambiguo); `whatsapp_swap_plano(id)` (só leitura, MASTER) mostra o que a troca faria; `guard_shift` deixa encurtar o plantão só dentro dessa função (flag `escalamed.particao`). Backups: `escalamed_backup.{whatsapp_swaps,shifts,swaps}_20261209`, `trocas_parciais_20261209/`, `app_backup_v440_antes_trocas_20261209/`.
+- Teste: `tests/e2e_trocas_parciais.py` (demonstração) e transação revertida no banco real (partido, 24 h, vários blocos, médico novo, sobreposição).
+
 # EscalaMed · HMPGL
 
 Cópia estática do EscalaMed (v4.25) no GitHub Pages, para acesso na rede da prefeitura (onde `netlify.app` fica bloqueado).
