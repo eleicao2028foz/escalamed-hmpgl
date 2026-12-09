@@ -1,3 +1,8 @@
+## Trocas do WhatsApp: tela não quebra mais e o Aplicar tira a troca de Prontas (v4.43, 09/12/2026)
+
+- Tela Trocas: se os dados ainda não foram carregados (S.data nulo), a tela mostra "Carregando" e carrega os dados, em vez de "Erro ao montar a tela: Cannot read properties of null (reading 'whatsapp')". Itens nulos na lista são ignorados.
+- Botão Aplicar: quando o banco responde ja_refletida, a troca vai para Aplicadas (só status/observação, escala não muda). Sobreposição, sem plantão, ambíguo, sem horário ou erro: a troca vai para Problemas com o motivo, e o motivo aparece numa janela.
+
 ## Radar de Pareceres: linha "Internado desde …" em destaque amarelo (v4.42, 09/12/2026)
 - Nos cartões do Radar, a linha de contexto do paciente ("Internado desde dd/mm/aaaa", e "· N evoluções de X antes do pedido" quando houver) passa a ser um selo com fundo amarelo claro (#FFF3C4), texto e borda âmbar escuro (#8A6100), em negrito e sem itálico. Só estilo; nada mais mudou.
 

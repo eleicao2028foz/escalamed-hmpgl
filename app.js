@@ -876,13 +876,13 @@ function navIco(k, fallback) { const p = NAV_SVG[k]; return p ? `<svg viewBox="0
 function logoSvg() { return '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M9.5 3h5v6.5H21v5h-6.5V21h-5v-6.5H3v-5h6.5z" fill="currentColor"/></svg>'; }
 // ───────── estrutura ─────────
 function navItems() {
-  const d = S.data;
+  const d = S.data || {}; // v4.43: dados ainda não carregados não quebram o menu
   if (isMaster() && REAL) { // ADMINISTRATIVO (v4.31): sobe arquivos, vê a escala, contratos e relatório do mês
     return [['montar', '↑', 'Subir arquivos'], ['verescala', '▦', 'Ver escala'], ['whatsapp', '⇄', 'Trocas'], ['contratos', '▤', 'Contratos', ctrNavCount()], ['ponto', '⏱', 'Cartão ponto'], ['habilitacoes', '♟', 'Habilitações'], ['relatorio', '▤', 'Relatório do mês']];
   }
   if (isMaster()) {
     const ctrAlert = (d.contracts || []).filter(c => ['vencido', 'vencendo'].includes(ctrStatus(c).k)).length;
-    const pend = d.requests.filter(r => r.status === 'pending').length, swp = d.swaps.filter(s => s.status === 'needs_master').length, wa = d.whatsapp.filter(w => w.status === 'a_revisar').length;
+    const pend = (d.requests || []).filter(r => r.status === 'pending').length, swp = (d.swaps || []).filter(s => s.status === 'needs_master').length, wa = (d.whatsapp || []).filter(w => w && w.status === 'a_revisar').length;
     return [['painel', '◫', 'Painel'], ['montar', '✎', 'Inclusão de escala'], ['habilitacoes', '♟', 'Habilitações'], ['escala', '▦', 'Escala'], ['versoes', '⇆', 'Original x vigente'], ['ponto', '⏱', 'Escala x Ponto'], ['relatorio', '▤', 'Relatório do mês'], ['trocas', '⇄', 'Trocas', swp], ['troca', '⇄', 'Troca de plantão'], ['whatsapp', '✆', 'Trocas do WhatsApp', wa],
       ['cadastros', '✚', 'Cadastros pendentes', pend], ['medicos', '♙', 'Médicos'], ['contratos', '▤', 'Contratos', ctrAlert], ['assistente', '✦', 'Assistente'], ['auditoria', '◷', 'Auditoria'], ['config', '⚙', 'Configurações']];
   }
@@ -1013,7 +1013,7 @@ async function openBruna() {
       } else {
         S.gate = 'app';
         history.replaceState(null, '', location.pathname + location.search);
-        if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind)) return showShell();
+        if (S.me && ['master', 'doctor', 'escalista'].includes(S.me.kind) && S.data) return showShell(); // v4.43: sem dados carregados, passa pelo resolveAccess
         return resolveAccess();
       }
     }
@@ -1043,8 +1043,22 @@ function showShell() {
   document.body.classList.toggle('bruna-sobe', brunaSobeEVe());
   render();
 }
+// v4.43: se a sessão já tem perfil mas os dados ainda não chegaram (ex.: a carga falhou antes), carrega antes de montar a tela.
+async function garantirDados() {
+  if (S._carregandoDados) return;
+  S._carregandoDados = true;
+  try { await realLoad(); }
+  catch (e) { console.error(e); S._erroDados = e.message || String(e); }
+  finally { S._carregandoDados = false; }
+  render();
+}
 function render() {
   if (!S.me || !['master', 'doctor', 'escalista', 'direcao'].includes(S.me.kind)) return route();
+  if (REAL && !S.data && ['master', 'doctor', 'escalista'].includes(S.me.kind)) {
+    if (!S._erroDados) { $('#content').innerHTML = '<div class="empty">Carregando os dados do sistema…</div>'; garantirDados(); return; }
+    $('#content').innerHTML = `<div class="empty">Não consegui carregar os dados do sistema: ${esc(S._erroDados)}. <button class="btn small" type="button" onclick="location.reload()">Recarregar</button></div>`;
+    return;
+  }
   if (isEscalista()) filaPoll();
   const items = navItems();
   if (!items.some(i => i[0] === S.page)) S.page = items[0][0];
@@ -1280,13 +1294,15 @@ function waSafeText(s) {
     .replace(/(?:\+?\s*55\s*)?(?:\(?\d{2}\)?\s*)?\d{4,5}[-\s.]?\d{4}/g, '…')
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/gi, '…');
 }
+// v4.43: lista de trocas do WhatsApp sempre como array só de registros válidos (S.data ainda não carregado ou item nulo não quebra a tela).
+function waList() { return ((S.data && S.data.whatsapp) || []).filter(w => w && typeof w === 'object'); }
 function waMonthsAvail() {
-  return [...new Set((S.data.whatsapp || []).map(w => monthOf(waWhen(w))).filter(Boolean))].sort();
+  return [...new Set(waList().map(w => monthOf(waWhen(w))).filter(Boolean))].sort();
 }
 function waFiltered(status, mes) {
   const t = status === undefined ? (S.tabs.wa || 'todas') : status;
   const m = mes === undefined ? (S.f.waMes || '') : mes;
-  return (S.data.whatsapp || []).filter(w => (t === 'problema' ? w.status === 'problema' : t === 'todas' ? w.status !== 'problema' : w.status === t) && (!m || monthOf(waWhen(w)) === m))
+  return waList().filter(w => (t === 'problema' ? w.status === 'problema' : t === 'todas' ? w.status !== 'problema' : w.status === t) && (!m || monthOf(waWhen(w)) === m))
     .sort((a, b) => (validMs(waWhen(a)) || 0) - (validMs(waWhen(b)) || 0));
 }
 function waPerson(w, side) {
@@ -1337,7 +1353,8 @@ function printTrocasReport() {
   setTimeout(() => window.print(), 50);
 }
 PAGES.whatsapp = () => {
-  const W = S.data.whatsapp || [], t = S.tabs.wa || 'todas';
+  if (!S.data) return header('Trocas do WhatsApp', 'Carregando as trocas…') + '<div class="empty">Carregando os dados do sistema…</div>';
+  const W = waList(), t = S.tabs.wa || 'todas';
   const mes = S.f.waMes || '';
   const monthsAvail = waMonthsAvail();
   const base = mes ? W.filter(w => monthOf(waWhen(w)) === mes) : W;
@@ -1812,17 +1829,56 @@ async function waNaoAplicada(w, id, d) {
   await done();
   waShowDiag(w, d);
 }
+// v4.43 (09/12/2026): resultado do Aplicar quando a troca não foi aplicada pelo banco.
+// ja_refletida → a escala já mostra quem entra: a troca vai para Aplicadas (só o status/observação; a escala não muda).
+// Qualquer outro motivo (sobreposição, sem plantão, ambíguo, sem horário, erro) → vai para Problemas com o motivo, e o motivo aparece na tela.
+const WA_MOTIVO_COD = {
+  sobreposicao: 'sobreposição: quem entra já tem plantão dentro do horário trocado',
+  sem_plantao: 'quem sai não tem plantão nesse horário na escala',
+  ambiguo: 'mais de um plantão possível no horário: confira o setor',
+  sem_horario: 'troca sem data ou sem horário completo',
+  sem_medico: 'médico que sai ou que entra não identificado',
+  nao_encontrada: 'troca não encontrada no banco'
+};
+async function waResultadoAplicar(w, id, codigo, diag, erro) {
+  let d = diag;
+  if (!d) { try { d = await waDiagnose(w); } catch (e) { d = { motivo: '', linhas: [], resumo: '' }; } }
+  const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  const motivo = (d && (d.resumo || d.motivo)) || WA_MOTIVO_COD[codigo] || (erro ? 'erro: ' + erro : String(codigo || 'motivo não informado'));
+  const velha = String(w.observacao || '').split(' · ').filter(x => !/^Não aplicada em|^Plantão correspondente não encontrado/i.test(x.trim())).join(' · ');
+  if (codigo === 'ja_refletida') {
+    const nota = [velha, 'já refletida na escala; marcada aplicada em ' + quando + ' pelo botão Aplicar (escala não alterada)'].filter(Boolean).join(' · ');
+    try { await waPatchStatus(id, 'aplicada', { observacao: nota }); }
+    catch (e) { await done(); toast('A escala já reflete esta troca, mas não consegui mudar o status para Aplicada: ' + e.message, true); return; }
+    audit('WHATSAPP_REFLECTED', 'Troca já refletida na escala marcada como aplicada (escala não alterada)');
+    return done('Esta troca já estava refletida na escala (quem entra já está no plantão). Foi para Aplicadas; a escala não foi alterada.');
+  }
+  const nota = [velha, 'Não aplicada em ' + quando + ': ' + motivo, 'movida para Problemas em ' + waQuando()].filter(Boolean).join(' · ');
+  let falhaStatus = '';
+  try { await waPatchStatus(id, 'problema', { observacao: nota }); }
+  catch (e) { falhaStatus = e.message || String(e); }
+  if (!falhaStatus) audit('WHATSAPP_PROBLEM', 'Aplicar não aplicou (' + codigo + '): troca movida para Problemas');
+  await done();
+  const titulo = codigo === 'sobreposicao' ? 'Troca não aplicada: sobreposição de horário' : 'Troca não aplicada';
+  modal(titulo, '<p class="hint"><b>' + esc(waPerson(w, 'sai')) + ' → ' + esc(waPerson(w, 'entra')) + '</b> · ' + esc(waPlantaoData(w)) + ' ' + esc(w.horario || '') + ' · ' + esc(w.setor_texto || '') + '</p>'
+    + '<div class="wa-aviso"><b>Motivo:</b> ' + esc((d && d.motivo) || motivo) + (erro && d && d.motivo ? ' (' + esc(erro) + ')' : '') + '</div>'
+    + ((d && d.linhas) || []).map(l => '<p class="desc"><b>' + esc(l.t) + '</b></p><ul>' + (l.itens || []).map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('')
+    + '<p class="hint">' + (falhaStatus ? 'Nada foi alterado na escala, e não consegui mover a troca para Problemas: ' + esc(falhaStatus) : 'Nada foi alterado na escala. A troca saiu de Prontas e foi para a aba <b>Problemas</b>, com este motivo na observação.') + '</p>'
+    + '<div class="form-actions"><button type="button" class="btn" data-act="closeModal">Fechar</button><button type="button" class="btn primary" data-act="waFix" data-id="' + esc(w.id) + '">Editar esta troca</button></div>', { wide: true });
+}
 A.waApply = async id => {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id)); if (!w) throw new Error('Troca não encontrada.');
   if (!w.sai_doctor_id || !(w.entra_doctor_id || String(w.entra_texto || '').trim())) throw new Error('Identifique quem sai e quem entra antes de aplicar (botão Editar).');
   await ensureMonth(monthOf(w.starts_at || w.data_plantao));
   if (REAL) { // o banco decide: casa o plantão (inteiro, parte dele ou vários blocos), cria o médico que não existe e bloqueia sobreposição
-    const r = validMs(w.starts_at) != null && validMs(w.ends_at) != null ? await rpc('apply_whatsapp_swap', { p_id: id }) : 'sem_horario';
-    if (r !== 'aplicada') { const d = await waDiagnose(w); await waNaoAplicada(w, id, d); return; }
+    let r;
+    try { r = validMs(w.starts_at) != null && validMs(w.ends_at) != null ? await rpc('apply_whatsapp_swap', { p_id: id }) : 'sem_horario'; }
+    catch (e) { return waResultadoAplicar(w, id, 'erro', null, e.message || String(e)); }
+    if (r !== 'aplicada') return waResultadoAplicar(w, id, r || 'erro');
     return done('Troca aplicada à escala vigente.');
   }
   const pl = waPlanoLocal(w);
-  if (pl.codigo !== 'ok') { const d = await waDiagnose(w); await waNaoAplicada(w, id, d); return; }
+  if (pl.codigo !== 'ok') return waResultadoAplicar(w, id, pl.codigo);
   const t = new Date().toISOString(), iso = n => new Date(n).toISOString();
   let ent = w.entra_doctor_id;
   if (!ent) { // médico que não existe no cadastro: cria com o nome da troca
@@ -7830,6 +7886,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.42', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.43', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
