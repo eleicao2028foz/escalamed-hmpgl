@@ -7544,7 +7544,9 @@ window.addEventListener('hashchange', () => {
     atendido_no_prazo: ['Atendido no prazo', 'green'], em_aberto: ['Em aberto (no prazo)', 'blue'], alta_antes: ['Saiu antes do prazo', 'gray'],
     vencendo: ['Vencendo (< 2 h)', 'yellow'], nao_medica: ['Especialidade não médica (sem prazo)', 'gray'],
     residente_sem_preceptor: ['Evolução de residente sem preceptor', 'rp-purple'],
-    atendido_tasy_autor_nao_verificado: ['Atendido no Tasy (autor não verificado)', 'teal']
+    atendido_tasy_autor_nao_verificado: ['Atendido no Tasy (autor não verificado)', 'teal'],
+    // v4.40 (09/12/2026, aprovado pelo Vinicyus): pedido sem especialidade de destino — fora dos cartões e contadores do Radar; no Relatório e no filtro
+    sem_destino: ['Sem especialidade de destino', 'gray']
   };
   // v4.37: cartões do Radar = sem atendimento (vermelho), evolução de residente sem preceptor (vermelho com tarja roxa),
   // atendido fora do prazo (laranja) e vencendo (amarelo)
@@ -7643,7 +7645,7 @@ window.addEventListener('hashchange', () => {
   PAGES.radar = () => {
     if (!R.loaded) { carregar(); return header('Radar de Pareceres', 'Carregando…'); }
     const now = Date.now();
-    const base = R.rows.filter(r => !r.nao_medica && r.situacao !== 'nao_medica').map(r => ({ r, s: sitViva(r, now) })).filter(x => (!R.f.setor || x.r.setor === R.f.setor) && (!R.f.esp || x.r.especialidade === R.f.esp));
+    const base = R.rows.filter(r => !r.nao_medica && r.situacao !== 'nao_medica' && sitViva(r, now) !== 'sem_destino').map(r => ({ r, s: sitViva(r, now) })).filter(x => (!R.f.setor || x.r.setor === R.f.setor) && (!R.f.esp || x.r.especialidade === R.f.esp));
     const semDados = !R.rows.length;
     const abertos = base.filter(x => x.r.status_adm !== 'ciente');
     const grp = k => abertos.filter(x => x.s === k).sort((a, b) => new Date(b.r.data_pedido) - new Date(a.r.data_pedido));
@@ -7675,7 +7677,7 @@ window.addEventListener('hashchange', () => {
     ['prioridade', 'Prioridade', r => PRI[r.prioridade] || r.prioridade], ['prazo_horas', 'Prazo', r => r.prazo_horas != null ? horas(+r.prazo_horas) : 'sem prazo'],
     ['primeira_evolucao_em', 'Primeira evolução', r => dt(r.primeira_evolucao_em)], ['_tempo', 'Tempo de resposta', r => horas(tempoResp(r))],
     ['_dentro', 'Dentro do prazo', r => { const s = sitViva(r); if (s === 'atendido_tasy_autor_nao_verificado') { if (!r.primeira_evolucao_em || !r.prazo_limite) return 'Desconhecido (Tasy respondido, sem data da resposta)'; return new Date(r.primeira_evolucao_em) <= new Date(r.prazo_limite) ? 'Sim' : 'Não'; }
-    if (s === 'residente_sem_preceptor') { const p = prazoResidente(r); return p ? `Evolução do residente ${p === 'dentro' ? 'dentro' : 'fora'} do prazo (sem aval de especialista)` : 'Sem aval de especialista'; } return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : 'Em aberto'; }],
+    if (s === 'residente_sem_preceptor') { const p = prazoResidente(r); return p ? `Evolução do residente ${p === 'dentro' ? 'dentro' : 'fora'} do prazo (sem aval de especialista)` : 'Sem aval de especialista'; } return s === 'atendido_no_prazo' ? 'Sim' : s === 'atendido_fora_prazo' || s === 'sem_atendimento' ? 'Não' : s === 'alta_antes' ? '—' : s === 'sem_destino' ? '—' : 'Em aberto'; }],
     ['quem_atendeu', 'Quem atendeu (tipo)', r => r.quem_atendeu ? `${r.quem_atendeu}${r.tipo_atendente ? ` (${TIPO[r.tipo_atendente] || r.tipo_atendente})` : ''}` : '—'],
     ['especialistas_escalados', 'Especialista(s) da escala', r => lista(r.especialistas_escalados).join('; ') || '—'],
     ['atendente_era_escalado', 'Era o escalado', r => r.atendente_era_escalado == null ? '—' : r.atendente_era_escalado ? 'Sim' : 'Não'],
@@ -7702,6 +7704,7 @@ window.addEventListener('hashchange', () => {
     const rows = relFiltrados(), f = R.rel, size = 100, pages = Math.max(1, Math.ceil(rows.length / size)); f.pg = Math.min(f.pg, pages);
     const vis = rows.slice((f.pg - 1) * size, f.pg * size);
     const noPrazo = rows.filter(r => sitViva(r) === 'atendido_no_prazo').length, aval = rows.filter(r => ['atendido_no_prazo', 'atendido_fora_prazo', 'sem_atendimento'].includes(sitViva(r))).length;
+    const semDest = rows.filter(r => sitViva(r) === 'sem_destino').length;
     const sitOpts = Object.keys(SIT);
     return header('Relatório de Pareceres', 'Todos os pedidos de parecer: atendimento, prazo do contrato e quem estava na escala', `<button class="btn small" data-act="rpCsv">Exportar CSV</button><button class="btn small" data-act="nav" data-page="radar">Radar de Pareceres</button>`) + banner() + `
       <div class="rp-filtros">
@@ -7711,7 +7714,7 @@ window.addEventListener('hashchange', () => {
         <select data-act="rpRelSit" class="rp-sel"><option value="">Todas as situações</option>${sitOpts.map(k => `<option value="${k}" ${k === f.sit ? 'selected' : ''}>${e(SIT[k][0])}</option>`).join('')}</select>
         ${(f.q || f.de || f.ate || f.setor || f.esp || f.sit) ? '<button class="btn small" data-act="rpRelLimpar">Limpar filtros</button>' : ''}
       </div>
-      <p class="muted small">${rows.length.toLocaleString('pt-BR')} pedido(s) · ${aval ? `${Math.round(noPrazo / aval * 100)}% atendidos no prazo entre os já avaliados` : 'nenhum avaliado ainda'} · toque no título da coluna para ordenar</p>
+      <p class="muted small">${rows.length.toLocaleString('pt-BR')} pedido(s)${semDest ? ` (inclui ${semDest} sem especialidade de destino)` : ''} · ${aval ? `${Math.round(noPrazo / aval * 100)}% atendidos no prazo entre os já avaliados` : 'nenhum avaliado ainda'} · toque no título da coluna para ordenar</p>
       <div class="table-wrap rp-tbl-wrap"><table class="tbl rp-tbl"><thead><tr>${COLS.map(([k, l]) => `<th data-act="rpSort" data-k="${k}" class="rp-th ${f.sort === k ? 'on' : ''}">${e(l)}${f.sort === k ? (f.dir === 'asc' ? ' ▲' : ' ▼') : ''}</th>`).join('')}</tr></thead>
       <tbody>${vis.length ? vis.map(r => { const s = sitViva(r); return `<tr class="rp-tr-${s}">${COLS.map(([k, , fn]) => k === '_sit' ? `<td><span class="tag ${SIT[s] ? SIT[s][1] : 'gray'}">${e(fn(r))}</span></td>` : `<td>${e(fn(r) ?? '—')}</td>`).join('')}</tr>`; }).join('') : `<tr><td colspan="${COLS.length}" class="empty">${R.rows.length ? 'Nenhum pedido para os filtros.' : 'Nenhum parecer carregado ainda: a varredura do Tasy está em andamento.'}</td></tr>`}</tbody></table></div>
       ${pages > 1 ? `<div class="pager"><button class="btn small" data-act="rpPg" data-p="${f.pg - 1}" ${f.pg <= 1 ? 'disabled' : ''}>‹ Anterior</button><span>Página ${f.pg} de ${pages}</span><button class="btn small" data-act="rpPg" data-p="${f.pg + 1}" ${f.pg >= pages ? 'disabled' : ''}>Próxima ›</button></div>` : ''}`;
@@ -7769,6 +7772,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.39', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.40', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();

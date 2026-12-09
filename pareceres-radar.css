@@ -53,3 +53,6 @@ body.direcao-area #hermesPostitCard, body.direcao-area #hermesPostitFab, body.di
 
 /* v4.39: linha discreta de contexto do paciente (internação e evoluções da especialidade antes do pedido) */
 .rp-contexto{font-size:11.5px;color:var(--sub,#64748b);font-style:italic;margin:-2px 0 4px}
+/* v4.40: situação "Sem especialidade de destino" (cinza), só no Relatório */
+.tag.gray{background:#eef2f6;color:#4d6478}
+.rp-tbl tr.rp-tr-sem_destino td:first-child{box-shadow:inset 4px 0 #9aa7b4}
