@@ -7830,6 +7830,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.41', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.42', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();

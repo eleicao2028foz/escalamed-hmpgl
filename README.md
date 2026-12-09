@@ -1,3 +1,6 @@
+## Radar de Pareceres: linha "Internado desde …" em destaque amarelo (v4.42, 09/12/2026)
+- Nos cartões do Radar, a linha de contexto do paciente ("Internado desde dd/mm/aaaa", e "· N evoluções de X antes do pedido" quando houver) passa a ser um selo com fundo amarelo claro (#FFF3C4), texto e borda âmbar escuro (#8A6100), em negrito e sem itálico. Só estilo; nada mais mudou.
+
 ## Trocas: virada de dia, troca parcial, médico novo e só a sobreposição bloqueia (v4.41, 09/12/2026)
 - **Fim menor que o início** (ex.: 19:00–07:00) vale como dia seguinte, no Editar, no aplicar do app e na função do banco; início = fim = 24 h.
 - **Troca parcial:** meio plantão ou só algumas horas (ex.: plantão 07–19, troca 07–13 ou 10–14). Ao aplicar, o plantão é **partido**: o trecho trocado vai para quem entra e o resto continua com o titular (o titular original fica nos dois pedaços). Troca que cobre **vários blocos seguidos** (07–13 + 13–19, ou 19:00–23:59 + 00:00–07:00) vale para todos os blocos.
