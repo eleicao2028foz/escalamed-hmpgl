@@ -1,3 +1,11 @@
+## Trocas: auto-aplicação e fim da aba "Prontas para aplicar" (v4.47, 10/12/2026)
+
+- A aba **Prontas para aplicar** saiu. Ficam Todas, **A revisar**, Aplicadas, Descartadas e Problemas.
+- Trocas prontas são aplicadas **na hora, pelo banco** (gatilho `whatsapp_swaps_prontas_para_revisar` → `apply_whatsapp_swap`, nunca a forçada). Se o plano falha, a troca vai para A revisar com o motivo no começo da observação; troca 72407a4b nunca é tocada. Migração: `supabase/migrations/20261210_auto_aplicar_trocas.sql` (desfazer: `..._DESFAZER.sql`).
+- Revisar / Revisar todas agora devolvem a troca para **A revisar** (antes: Prontas). Qualquer troca que ainda esteja 'importada' aparece em A revisar, para nada ficar escondido.
+- Ao salvar uma revisão (Editar), a mensagem mostra o resultado real: aplicada automaticamente ou enviada para A revisar com o motivo.
+- Dados (10/12): as 37 trocas de Prontas foram aplicadas. Backup: `/workspace/trocas_v443/backup_*_20261210_antes_aplicar_todas.json` e tabelas `escalamed_backup.*_20261210`; desfazer: `/workspace/trocas_v443/desfazer_20261210_aplicar_todas.sql`. Backup do app v4.46: `/workspace/escalamed_v3/app_backup_v446_20261210/`.
+
 ## Trocas: falha no Aplicar leva a troca para A revisar (v4.46, 10/12/2026)
 
 - Substitui a regra da v4.44. Quando o Aplicar falha (sobreposição, sem plantão, ambíguo, erro), a troca sai de "Prontas para aplicar" e vai para **A revisar** (status `a_revisar`), com o aviso amarelo "Não aplicada: …" e a observação existente mantida. "já refletida" continua indo para Aplicadas.

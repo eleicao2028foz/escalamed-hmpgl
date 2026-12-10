@@ -1284,9 +1284,9 @@ function masterTrocas() {
 function tabs(key, list) { const cur = S.tabs[key] || list[0][0]; return `<div class="tabs">${list.map(([k, l, n]) => `<button class="${cur === k ? 'on' : ''}" data-act="tab" data-key="${key}" data-v="${k}">${esc(l)}${n !== undefined ? ` <b>${n}</b>` : ''}</button>`).join('')}</div>`; }
 
 // ───────── MASTER: WhatsApp ─────────
-const WA_TAB_LABEL = { todas: 'Todas', importada: 'Prontas para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicadas', descartada: 'Descartadas', problema: 'Problemas' };
-const WA_PRINT_ST = { importada: 'Pronta para aplicar', a_revisar: 'A revisar', aplicada: 'Aplicada', descartada: 'Descartada', problema: 'Problema' };
-const WA_ST_TAG = { importada: ['Pronta', 'blue'], a_revisar: ['A revisar', 'orange'], aplicada: ['Aplicada', 'green'], descartada: ['Descartada', 'gray'], problema: ['Problema', 'red'] };
+const WA_TAB_LABEL = { todas: 'Todas', a_revisar: 'A revisar', aplicada: 'Aplicadas', descartada: 'Descartadas', problema: 'Problemas' };
+const WA_PRINT_ST = { importada: 'A revisar', a_revisar: 'A revisar', aplicada: 'Aplicada', descartada: 'Descartada', problema: 'Problema' };
+const WA_ST_TAG = { importada: ['A revisar', 'orange'], a_revisar: ['A revisar', 'orange'], aplicada: ['Aplicada', 'green'], descartada: ['Descartada', 'gray'], problema: ['Problema', 'red'] };
 const waWhen = w => w.starts_at || w.data_plantao;
 function waSafeText(s) {
   return String(s || '')
@@ -1299,10 +1299,13 @@ function waList() { return ((S.data && S.data.whatsapp) || []).filter(w => w && 
 function waMonthsAvail() {
   return [...new Set(waList().map(w => monthOf(waWhen(w))).filter(Boolean))].sort();
 }
+// v4.47 (10/12/2026): a aba "Prontas para aplicar" saiu. A troca pronta é aplicada na hora pelo banco; se sobrar alguma 'importada', ela aparece em A revisar.
+function waTabSt(w) { return w.status === 'importada' ? 'a_revisar' : w.status; }
 function waFiltered(status, mes) {
-  const t = status === undefined ? (S.tabs.wa || 'todas') : status;
+  let t = status === undefined ? (S.tabs.wa || 'todas') : status;
+  if (t === 'importada') t = 'a_revisar';
   const m = mes === undefined ? (S.f.waMes || '') : mes;
-  return waList().filter(w => (t === 'problema' ? w.status === 'problema' : t === 'todas' ? w.status !== 'problema' : w.status === t) && (!m || monthOf(waWhen(w)) === m))
+  return waList().filter(w => (t === 'problema' ? w.status === 'problema' : t === 'todas' ? w.status !== 'problema' : waTabSt(w) === t) && (!m || monthOf(waWhen(w)) === m))
     .sort((a, b) => (validMs(waWhen(a)) || 0) - (validMs(waWhen(b)) || 0));
 }
 function waPerson(w, side) {
@@ -1369,23 +1372,23 @@ function waNaoAplicadaHtml(w) {
 }
 PAGES.whatsapp = () => {
   if (!S.data) return header('Trocas do WhatsApp', 'Carregando as trocas…') + '<div class="empty">Carregando os dados do sistema…</div>';
-  const W = waList(), t = S.tabs.wa || 'todas';
+  const W = waList(), t = (S.tabs.wa === 'importada' ? 'a_revisar' : S.tabs.wa) || 'todas';
   const mes = S.f.waMes || '';
   const monthsAvail = waMonthsAvail();
   const base = mes ? W.filter(w => monthOf(waWhen(w)) === mes) : W;
   const list = waFiltered();
   const cf = c => c ? tag(CONF[c]?.[0] || c, CONF[c]?.[1] || 'gray') : '';
-  const reviewable = list.filter(w => w.status && w.status !== 'importada');
+  const reviewable = list.filter(w => w.status && waTabSt(w) !== 'a_revisar');
   const actions = `<label class="wa-mes-lab">Mês <select data-f="waMes" aria-label="Mês do relatório">${opt('', 'Todos os meses', mes)}${monthsAvail.map(m => opt(m, fmtMonth(m), mes)).join('')}</select></label>
-      ${reviewable.length ? `<button class="btn" data-act="waRevisarTodas" title="Volta as trocas desta aba para Prontas para aplicar. Se alguma já estiver aplicada, a escala não é desfeita.">Revisar todas</button>` : ''}
+      ${reviewable.length ? `<button class="btn" data-act="waRevisarTodas" title="Volta as trocas desta aba para A revisar. Se alguma já estiver aplicada, a escala não é desfeita.">Revisar todas</button>` : ''}
       <button class="btn" data-act="printTrocas">Imprimir relatório</button>`;
   return header('Trocas do WhatsApp', 'Histórico importado do grupo (somente leitura). Cada mensagem pode ser aplicada à escala vigente quando a escala daquele mês estiver carregada; a original não muda.', actions) +
-    tabs('wa', [['todas', 'Todas', base.filter(w => w.status !== 'problema').length], ['importada', 'Prontas para aplicar', base.filter(w => w.status === 'importada').length], ['a_revisar', 'A revisar', base.filter(w => w.status === 'a_revisar').length], ['aplicada', 'Aplicadas', base.filter(w => w.status === 'aplicada').length], ['descartada', 'Descartadas', base.filter(w => w.status === 'descartada').length], ['problema', 'Problemas', base.filter(w => w.status === 'problema').length]]) +
+    tabs('wa', [['todas', 'Todas', base.filter(w => w.status !== 'problema').length], ['a_revisar', 'A revisar', base.filter(w => waTabSt(w) === 'a_revisar').length], ['aplicada', 'Aplicadas', base.filter(w => w.status === 'aplicada').length], ['descartada', 'Descartadas', base.filter(w => w.status === 'descartada').length], ['problema', 'Problemas', base.filter(w => w.status === 'problema').length]]) +
     `<div class="table-wrap"><table class="tbl"><thead><tr><th>Plantão</th><th>Setor (mensagem)</th><th>Sai</th><th>Entra</th><th>Status</th><th></th></tr></thead><tbody>${list.map(w => `<tr><td>${esc(waPlantaoData(w))}<div class="muted small">${esc(w.horario || '')}</div></td><td>${esc(w.setor_texto || '')}<div class="muted small">${esc(w.especialidade || '')}</div></td>
      <td>${esc(w.sai_texto)}<div class="small">${w.sai_doctor_id ? '→ ' + esc(docName(w.sai_doctor_id)) + ' ' + cf(w.match_sai || 'alta') : tag('não identificado', 'red')}</div></td><td>${esc(w.entra_texto)}<div class="small">${w.entra_doctor_id ? '→ ' + esc(docName(w.entra_doctor_id)) + ' ' + cf(w.match_entra || 'alta') : (String(w.entra_texto || '').trim() ? tag('novo: será criado no cadastro ao aplicar', 'orange') : tag('não identificado', 'red'))}</div></td>
      <td>${tag(...(WA_ST_TAG[w.status] || [w.status || '—', 'gray']))}${waNaoAplicadaHtml(w)}${waAnotacaoHtml(w)}${w.observacao ? `<div class="muted small">${esc(w.observacao)}</div>` : ''}</td>
-     <td class="nowrap"><div class="wa-acoes"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? `<button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && (w.entra_doctor_id || String(w.entra_texto || '').trim()) ? '' : 'disabled'}>Aplicar</button>` : ''}$${['importada', 'a_revisar', 'problema'].includes(w.status) ? `<button class="btn small" data-act="waApplyAnot" data-id="${w.id}" title="Aplica esta troca mesmo com sobreposição ou sem plantão de quem sai, registrando uma anotação obrigatória" ${w.sai_doctor_id && (w.entra_doctor_id || String(w.entra_texto || '').trim()) ? '' : 'disabled'}>Aplicar com anotação</button>` : ''}${w.status !== 'importada' ? `<button class="btn small" data-act="waRevisar" data-id="${w.id}" title="${w.status === 'aplicada' ? 'Volta para Prontas. A escala aplicada não é desfeita.' : 'Volta para Prontas para aplicar'}">Revisar</button>` : ''}${w.status !== 'problema' ? `<button class="btn small danger" data-act="waProblema" data-id="${w.id}" title="Move para a aba Problemas, para as que não têm como consertar">Problema</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
-    <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai na escala carregada: inteiro, só o trecho trocado (o plantão é partido: meio plantão ou algumas horas) ou vários blocos seguidos; fim menor que o início vale como dia seguinte. Quem entra sem cadastro ou sem habilitação no setor é incluído; só a sobreposição de horário bloqueia. Revisar devolve a troca para Prontas; se ela já estiver aplicada, a escala não é desfeita.</p>`;
+     <td class="nowrap"><div class="wa-acoes"><button class="btn small" data-act="waFix" data-id="${w.id}" title="Corrigir médicos, data e horário">${w.status === 'descartada' ? 'Reabrir' : 'Editar'}</button>${['importada', 'a_revisar'].includes(w.status) ? `<button class="btn small primary" data-act="waApply" data-id="${w.id}" ${w.sai_doctor_id && (w.entra_doctor_id || String(w.entra_texto || '').trim()) ? '' : 'disabled'}>Aplicar</button>` : ''}$${['importada', 'a_revisar', 'problema'].includes(w.status) ? `<button class="btn small" data-act="waApplyAnot" data-id="${w.id}" title="Aplica esta troca mesmo com sobreposição ou sem plantão de quem sai, registrando uma anotação obrigatória" ${w.sai_doctor_id && (w.entra_doctor_id || String(w.entra_texto || '').trim()) ? '' : 'disabled'}>Aplicar com anotação</button>` : ''}${waTabSt(w) !== 'a_revisar' ? `<button class="btn small" data-act="waRevisar" data-id="${w.id}" title="${w.status === 'aplicada' ? 'Volta para A revisar. A escala aplicada não é desfeita.' : 'Volta para A revisar'}">Revisar</button>` : ''}${w.status !== 'problema' ? `<button class="btn small danger" data-act="waProblema" data-id="${w.id}" title="Move para a aba Problemas, para as que não têm como consertar">Problema</button>` : ''}</div></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nada aqui.</td></tr>'}</tbody></table></div>
+    <p class="muted small">As mensagens importadas são de ${monthsAvail.map(fmtMonth).join(', ') || '—'}${mes ? ` · filtro: ${fmtMonth(mes)}` : ''}. Aplicar procura o plantão do médico que sai na escala carregada: inteiro, só o trecho trocado (o plantão é partido: meio plantão ou algumas horas) ou vários blocos seguidos; fim menor que o início vale como dia seguinte. Quem entra sem cadastro ou sem habilitação no setor é incluído; só a sobreposição de horário bloqueia. Troca pronta (os dois médicos identificados e plantão encontrado) é aplicada na hora, automaticamente; se o plano falhar, ela fica em A revisar com o motivo. Revisar devolve a troca para A revisar; se ela já estiver aplicada, a escala não é desfeita.</p>`;
 };
 
 // v4.27: plantões noturnos 19:00–07:00 de novembro divididos em 19:00–23:59 + 00:00–07:00 (23:59 conta como 24:00; blocos contíguos toleram 1 min).
@@ -2077,11 +2080,14 @@ A.waSave = async (id, sai, entra, o = {}) => {
     patch.observacao = partes.join(' · ').slice(0, 500);
   }
   const resumo = `${fmtD(c.starts_at || w.starts_at)} ${c.horNew || w.horario || ''} · ${sai ? docName(sai) : 'não identificado'} → ${entra ? docName(entra) : 'não identificado'}`;
-  const msgOk = (patch.status === 'importada' ? 'Revisão salva e gravada: ' + resumo + '. Pode clicar em Aplicar.' : 'Revisão salva: ' + resumo + '. Ainda falta identificar os dois médicos.');
+  let msgOk = (patch.status === 'importada' ? 'Revisão salva e gravada: ' + resumo + '. Se o plano passar, o banco aplica na hora.' : 'Revisão salva: ' + resumo + '. Ainda falta identificar os dois médicos.');
   if (REAL) {
-    const { data, error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id).select('id, data_plantao, horario, sai_doctor_id, entra_doctor_id');
+    const { data, error } = await S.sb.from('whatsapp_swaps').update(patch).eq('id', id).select('id, data_plantao, horario, sai_doctor_id, entra_doctor_id, status, observacao');
     if (error) throw new Error(error.code === '23505' ? 'Já existe uma troca igual (mesma data, horário, quem sai e quem entra). Descarte uma das duas ou ajuste o horário.' : error.message);
     if (!data || !data.length) throw new Error('Não consegui gravar: o banco não alterou nenhuma linha (sessão vencida ou sem permissão). Entre de novo e tente outra vez.');
+    // v4.47: o banco aplica sozinho a troca pronta; mostra o resultado real
+    if (patch.status === 'importada' && data[0].status === 'aplicada') msgOk = 'Revisão salva e troca aplicada automaticamente: ' + resumo + '.';
+    else if (patch.status === 'importada' && data[0].status === 'a_revisar') msgOk = 'Revisão salva: ' + resumo + '. Não foi aplicada, foi para A revisar: ' + String(data[0].observacao || '').split(' · ')[0].slice(0, 200);
     return done(msgOk);
   }
   Object.assign(w, patch, { match_sai: sai ? 'manual' : null, match_entra: entra ? 'manual' : null });
@@ -2113,36 +2119,36 @@ function waConfirmRevisar(list) {
   const n = list.length, ap = list.filter(w => w.status === 'aplicada').length;
   if (!n) return false;
   if (n === 1 && ap) {
-    return confirm('Esta troca já foi aplicada na escala. Voltá-la para Prontas para aplicar NÃO desfaz a escala: o médico que entrou continua no plantão. Para desfazer a escala, edite no Ver escala.\n\nSó muda o status da troca. Continuar?');
+    return confirm('Esta troca já foi aplicada na escala. Voltá-la para A revisar NÃO desfaz a escala: o médico que entrou continua no plantão. Para desfazer a escala, edite no Ver escala.\n\nSó muda o status da troca. Continuar?');
   }
-  if (n === 1) return confirm('Voltar esta troca para Prontas para aplicar?');
+  if (n === 1) return confirm('Voltar esta troca para A revisar?');
   if (ap) {
-    return confirm('Vou voltar ' + n + ' trocas desta aba para Prontas para aplicar.\n\n' + ap + (ap === 1 ? ' delas já foi aplicada' : ' delas já foram aplicadas') + ' na escala. O status muda, mas a escala NÃO é desfeita: quem entrou no plantão continua. Para desfazer a escala, edite no Ver escala.\n\nContinuar?');
+    return confirm('Vou voltar ' + n + ' trocas desta aba para A revisar.\n\n' + ap + (ap === 1 ? ' delas já foi aplicada' : ' delas já foram aplicadas') + ' na escala. O status muda, mas a escala NÃO é desfeita: quem entrou no plantão continua. Para desfazer a escala, edite no Ver escala.\n\nContinuar?');
   }
-  return confirm('Voltar ' + n + ' trocas desta aba para Prontas para aplicar?');
+  return confirm('Voltar ' + n + ' trocas desta aba para A revisar?');
 }
 A.waRevisar = async id => {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id));
   if (!w) throw new Error('Troca não encontrada.');
-  if (w.status === 'importada') return done('Esta troca já está em Prontas para aplicar.');
+  if (waTabSt(w) === 'a_revisar') return done('Esta troca já está em A revisar.');
   if (!waConfirmRevisar([w])) return;
   const eraAplicada = w.status === 'aplicada';
-  const bits = [w.observacao, eraAplicada ? ('volta para pronta em ' + waQuando() + ' (escala não desfeita)') : null].filter(Boolean);
-  await waPatchStatus(id, 'importada', { observacao: bits.join(' · ') || null });
-  audit('WHATSAPP_REOPENED', 'Troca voltou para Prontas para aplicar' + (eraAplicada ? ' (escala não desfeita)' : ''));
-  return done(eraAplicada ? 'Voltou para Prontas. A escala não foi desfeita.' : 'Voltou para Prontas para aplicar.');
+  const bits = [w.observacao, eraAplicada ? ('volta para A revisar em ' + waQuando() + ' (escala não desfeita)') : null].filter(Boolean);
+  await waPatchStatus(id, 'a_revisar', { observacao: bits.join(' · ') || null });
+  audit('WHATSAPP_REOPENED', 'Troca voltou para A revisar' + (eraAplicada ? ' (escala não desfeita)' : ''));
+  return done(eraAplicada ? 'Voltou para A revisar. A escala não foi desfeita.' : 'Voltou para A revisar.');
 };
 A.waRevisarTodas = async () => {
-  const list = waFiltered().filter(w => w.status && w.status !== 'importada');
-  if (!list.length) return done('Nenhuma troca desta aba precisa voltar para Prontas.');
+  const list = waFiltered().filter(w => w.status && waTabSt(w) !== 'a_revisar');
+  if (!list.length) return done('Nenhuma troca desta aba precisa voltar para A revisar.');
   if (!waConfirmRevisar(list)) return;
   const quando = waQuando(), ap = list.filter(w => w.status === 'aplicada').length;
   for (const w of list) {
-    const bits = [w.observacao, w.status === 'aplicada' ? ('volta para pronta em ' + quando + ' (escala não desfeita)') : null].filter(Boolean);
-    await waPatchStatus(w.id, 'importada', { observacao: bits.join(' · ') || w.observacao || null });
+    const bits = [w.observacao, w.status === 'aplicada' ? ('volta para A revisar em ' + quando + ' (escala não desfeita)') : null].filter(Boolean);
+    await waPatchStatus(w.id, 'a_revisar', { observacao: bits.join(' · ') || w.observacao || null });
   }
-  audit('WHATSAPP_REOPENED', list.length + ' trocas voltaram para Prontas' + (ap ? ' (' + ap + ' aplicadas: escala não desfeita)' : ''));
-  return done(ap ? (list.length + ' trocas voltaram para Prontas. A escala das que já estavam aplicadas não foi desfeita.') : (list.length + ' trocas voltaram para Prontas para aplicar.'));
+  audit('WHATSAPP_REOPENED', list.length + ' trocas voltaram para A revisar' + (ap ? ' (' + ap + ' aplicadas: escala não desfeita)' : ''));
+  return done(ap ? (list.length + ' trocas voltaram para A revisar. A escala das que já estavam aplicadas não foi desfeita.') : (list.length + ' trocas voltaram para A revisar.'));
 };
 A.waProblema = async id => {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id));
@@ -8007,6 +8013,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.46', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.47', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
