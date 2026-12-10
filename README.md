@@ -1,3 +1,9 @@
+## Trocas: "Aplicar com anotação" não volta mais para pronta (v4.48, 10/12/2026)
+
+- Causa (logs de 09/12 17:05): o "Aplicar com anotação" aplicou a troca da Luísa (e3913f35) e gravou aplicada; 2 s depois um "Aplicar" normal foi chamado, o banco recusou ("Registro já aplicado", HTTP 400) e o tratamento de falha do app regravou o status como pronta (importada). Depois houve 2 salvamentos de Editar (17:05:15 e 17:05:18) que também gravavam pronta se a tela estivesse desatualizada.
+- Correção no app: antes de gravar uma falha do Aplicar, o app lê o status atual no banco; se já está aplicada (ou o banco respondeu "já aplicado ou descartado"), não mexe no status nem na observação. Ao salvar Editar, o status que vale é o do banco.
+- Backup do app v4.47: `/workspace/escalamed_v3/app_backup_v447_20261210/`.
+
 ## Trocas: auto-aplicação e fim da aba "Prontas para aplicar" (v4.47, 10/12/2026)
 
 - A aba **Prontas para aplicar** saiu. Ficam Todas, **A revisar**, Aplicadas, Descartadas e Problemas.

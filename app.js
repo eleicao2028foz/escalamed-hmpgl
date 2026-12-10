@@ -1862,6 +1862,14 @@ async function waResultadoAplicar(w, id, codigo, diag, erro) {
   let d = diag;
   if (!d) { try { d = await waDiagnose(w); } catch (e) { d = { motivo: '', linhas: [], resumo: '' }; } }
   const quando = new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  // v4.48 (10/12/2026): antes de gravar a falha, confere no banco o status atual. Se a troca já está aplicada (ex.: "Aplicar com anotação"
+  // logo antes, e depois um "Aplicar" normal que o banco recusa com "Registro já aplicado"), não mexe no status nem na observação.
+  const stBanco = await waStatusNoBanco(id);
+  if (stBanco === 'aplicada' || /já aplicado ou descartado/i.test(String(erro || codigo || ''))) {
+    await done();
+    toast(stBanco === 'descartada' ? 'Esta troca está descartada. Nada foi alterado.' : 'Esta troca já está aplicada na escala. Nada foi alterado: ela continua em Aplicadas.');
+    return;
+  }
   const motivo = (d && (d.resumo || d.motivo)) || WA_MOTIVO_COD[codigo] || (erro ? 'erro: ' + erro : String(codigo || 'motivo não informado'));
   const velha = String(w.observacao || '').split(' · ').filter(x => !/^Não aplicada em|^Plantão correspondente não encontrado/i.test(x.trim())).join(' · ');
   if (codigo === 'ja_refletida') {
@@ -2066,7 +2074,9 @@ A.waSave = async (id, sai, entra, o = {}) => {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id)); if (!w) throw new Error('Troca não encontrada.');
   const c = waCalcHorario(w, o);
   const mudouMed = (sai || null) !== (w.sai_doctor_id || null) || (entra || null) !== (w.entra_doctor_id || null);
-  const patch = { sai_doctor_id: sai || null, entra_doctor_id: entra || null, status: w.status === 'aplicada' ? 'aplicada' : (sai && (entra || String(w.entra_texto || '').trim()) ? 'importada' : 'a_revisar') }; // v4.41: quem entra sem cadastro é criado ao aplicar; aplicada continua aplicada (só corrige o registro); descartada reabre
+  // v4.48: o status que vale é o do banco (a tela pode estar desatualizada); uma troca aplicada continua aplicada ao salvar a edição
+  const stAtual = (await waStatusNoBanco(id)) || w.status;
+  const patch = { sai_doctor_id: sai || null, entra_doctor_id: entra || null, status: stAtual === 'aplicada' ? 'aplicada' : (sai && (entra || String(w.entra_texto || '').trim()) ? 'importada' : 'a_revisar') }; // v4.41: quem entra sem cadastro é criado ao aplicar; aplicada continua aplicada (só corrige o registro); descartada reabre
   if (c.mudouHor || c.mudouData) {
     Object.assign(patch, { horario: c.horNew, data_plantao: c.dataNew });
     if (c.starts_at) Object.assign(patch, { starts_at: c.starts_at, ends_at: c.ends_at }); // o “Aplicar” procura o plantão por starts_at/ends_at
@@ -2096,6 +2106,11 @@ A.waSave = async (id, sai, entra, o = {}) => {
 };
 function waQuando() {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: TZ, day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date());
+}
+// v4.48: status gravado no banco agora (null se não deu para ler)
+async function waStatusNoBanco(id) {
+  if (!REAL) { const w = waList().find(x => String(x.id) === String(id)); return w ? w.status : null; }
+  try { const { data, error } = await S.sb.from('whatsapp_swaps').select('status').eq('id', id).maybeSingle(); if (error || !data) return null; return data.status; } catch (e) { return null; }
 }
 async function waPatchStatus(id, status, opts = {}) {
   const w = S.data.whatsapp.find(x => String(x.id) === String(id));
@@ -8013,6 +8028,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.47', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.48', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
