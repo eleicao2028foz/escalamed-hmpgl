@@ -1,3 +1,9 @@
+## Trocas: falha no Aplicar leva a troca para A revisar (v4.46, 10/12/2026)
+
+- Substitui a regra da v4.44. Quando o Aplicar falha (sobreposição, sem plantão, ambíguo, erro), a troca sai de "Prontas para aplicar" e vai para **A revisar** (status `a_revisar`), com o aviso amarelo "Não aplicada: …" e a observação existente mantida. "já refletida" continua indo para Aplicadas.
+- Em A revisar a troca mostra o aviso e os botões Editar, Aplicar, Aplicar com anotação, Revisar e Problema (Problema continua levando para Problemas).
+- Dados: 6 trocas que estavam em Prontas com falha registrada foram movidas para `a_revisar` (e3913f35, 3bed64a0, 38b17996, 9c1afbf1, 60ab6193, b26b5589). Backup: `/workspace/trocas_v443/backup_whatsapp_swaps_20261210_antes_v446.json`; desfazer: `/workspace/trocas_v443/desfazer_v446_a_revisar.sql`.
+
 ## Trocas: botão "Aplicar com anotação" (v4.45, 09/12/2026)
 
 - Nas abas Prontas para aplicar, A revisar e Problemas, cada troca ganha o botão **Aplicar com anotação**, ao lado de Aplicar (mesmo perfil: MASTER).

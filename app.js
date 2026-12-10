@@ -1868,17 +1868,18 @@ async function waResultadoAplicar(w, id, codigo, diag, erro) {
     audit('WHATSAPP_REFLECTED', 'Troca já refletida na escala marcada como aplicada (escala não alterada)');
     return done('Esta troca já estava refletida na escala (quem entra já está no plantão). Foi para Aplicadas; a escala não foi alterada.');
   }
-  // v4.44 (09/12/2026): falha no Aplicar NÃO tira a troca de Prontas. Só grava o motivo na observação; vai para Problemas apenas pelo botão "Problema".
+  // v4.46 (10/12/2026): falha no Aplicar tira a troca de Prontas e leva para A revisar (status a_revisar), com o motivo no aviso amarelo.
+  // A observação existente é mantida. Para Problemas, só pelo botão "Problema". (Substitui a regra da v4.44.)
   const nota = [velha, 'Não aplicada em ' + quando + ': ' + motivo].filter(Boolean).join(' · ');
   let falhaStatus = '';
-  try { await waPatchStatus(id, w.status === 'a_revisar' ? 'a_revisar' : 'importada', { observacao: nota }); }
+  try { await waPatchStatus(id, ['importada', 'a_revisar'].includes(w.status) ? 'a_revisar' : w.status, { observacao: nota }); }
   catch (e) { falhaStatus = e.message || String(e); }
   await done();
   const titulo = codigo === 'sobreposicao' ? 'Troca não aplicada: sobreposição de horário' : 'Troca não aplicada';
   modal(titulo, '<p class="hint"><b>' + esc(waPerson(w, 'sai')) + ' → ' + esc(waPerson(w, 'entra')) + '</b> · ' + esc(waPlantaoData(w)) + ' ' + esc(w.horario || '') + ' · ' + esc(w.setor_texto || '') + '</p>'
     + '<div class="wa-aviso"><b>Motivo:</b> ' + esc((d && d.motivo) || motivo) + (erro && d && d.motivo ? ' (' + esc(erro) + ')' : '') + '</div>'
     + ((d && d.linhas) || []).map(l => '<p class="desc"><b>' + esc(l.t) + '</b></p><ul>' + (l.itens || []).map(i => '<li>' + esc(i) + '</li>').join('') + '</ul>').join('')
-    + '<p class="hint">' + (falhaStatus ? 'Nada foi alterado na escala, e não consegui gravar o motivo na troca: ' + esc(falhaStatus) : 'Nada foi alterado na escala. A troca continua em <b>Prontas para aplicar</b>, com este motivo no status. Se quiser tirá-la da fila, use o botão <b>Problema</b>.') + '</p>'
+    + '<p class="hint">' + (falhaStatus ? 'Nada foi alterado na escala, e não consegui gravar o motivo na troca: ' + esc(falhaStatus) : 'Nada foi alterado na escala. A troca foi para <b>A revisar</b>, com este motivo no status. Se quiser tirá-la da fila, use o botão <b>Problema</b>.') + '</p>'
     + '<div class="form-actions"><button type="button" class="btn" data-act="closeModal">Fechar</button><button type="button" class="btn primary" data-act="waFix" data-id="' + esc(w.id) + '">Editar esta troca</button></div>', { wide: true });
 }
 A.waApply = async id => {
@@ -8006,6 +8007,6 @@ window.addEventListener('hashchange', () => {
   }
 })();
 
-window.EscalaMed = { S, A, version: '4.45', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
+window.EscalaMed = { S, A, version: '4.46', inDirecao, filaRecarregar: () => filaRecarregar(true), trocasReportHtml, printTrocasReport, Assistente: typeof Assistente !== 'undefined' ? Assistente : null, ...(REAL ? {} : { demoSignIn }) };
 boot();
 })();
