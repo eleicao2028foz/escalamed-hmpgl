@@ -1,3 +1,11 @@
+## Trocas: origem da troca anterior e "PS Clínico P3" (v4.49, 10/12/2026)
+
+- Quando uma troca falha porque **quem sai não tem plantão nesse horário**, o app e o banco procuram se ele era o médico da **escala original** (original_doctor_id) de um plantão que se sobrepõe ao horário e que já passou para outra pessoa por troca aplicada. Se sim, o motivo e a observação passam a dizer: "Já previsto na escala original (setor/escala, dia hora–hora); todavia [quem sai] trocou em dd/mm/aaaa com [quem assumiu] (troca id). Hoje o plantão está com [ocupante atual]."
+- Vale para Aplicar, auto-aplicação (a observação de "Revisar:" traz o texto) e Aplicar com anotação. No Aplicar com anotação o banco **não cria plantão duplicado** nesse caso: grava a explicação na observação, não muda o status e devolve o texto.
+- "PS Clínico P3", "P3-PS Clínico" e "Observação Clínica P3" passam a casar com PRONTO SOCORRO → "3º plantonista" (P2 → Decisão clínica, P1 → Emergência), só quando o texto diz PS/Pronto-Socorro com clínico/observação/P1–P3. Acaba o erro "Não achei a escala do setor".
+- Banco: migração `supabase/migrations/20261210_v449_origem_troca_anterior.sql` (desfazer: `..._DESFAZER.sql`): funções wa_txt_alias, _wa_origem_anterior, whatsapp_swap_origem; muda _wa_plano, apply_whatsapp_swap_forcado e wa_motivo_revisar.
+- Backup do app v4.48: `/workspace/escalamed_v3/app_backup_v448_20261210/`.
+
 ## Trocas: "Aplicar com anotação" não volta mais para pronta (v4.48, 10/12/2026)
 
 - Causa (logs de 09/12 17:05): o "Aplicar com anotação" aplicou a troca da Luísa (e3913f35) e gravou aplicada; 2 s depois um "Aplicar" normal foi chamado, o banco recusou ("Registro já aplicado", HTTP 400) e o tratamento de falha do app regravou o status como pronta (importada). Depois houve 2 salvamentos de Editar (17:05:15 e 17:05:18) que também gravavam pronta se a tela estivesse desatualizada.
